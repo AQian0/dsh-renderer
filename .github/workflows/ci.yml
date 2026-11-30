@@ -1,0 +1,70 @@
+name: ci
+
+# Push/PR quality gate for the documented pre-commit command (`vp run test`).
+#
+# Managed by Vite+ (`vp`) with `pnpm-lock.yaml` as the committed lockfile: the
+# static toolchain (vite-plus / tsc) lives in devDependencies, and the public
+# DSH peer dependencies are installed from the ranges declared in package.json.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        # Actions are pinned to commit SHAs (verified against the `v7` tag via
+        # `git ls-remote`); keep the `# v7 (vX.Y.Z)` comment in sync when upgrading.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 (v7.0.1)
+
+      - name: Set up Vite+
+        # Pinned to commit SHA (verified via `git ls-remote`); keep `# vX.Y.Z` in
+        # sync when upgrading. Installs Vite+, Node.js 24, and the pinned
+        # packageManager from package.json with dependency caching.
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: '24'
+          cache: true
+          run-install: false
+
+      - name: Install dependencies
+        # Reproducible install from the committed pnpm-lock.yaml. DSH peer
+        # dependencies come from the ranges in package.json.
+        run: vp install --frozen-lockfile
+
+      - name: Run the documented pre-commit gate
+        # `vp run test` = `vp check --deny-warnings` (Oxfmt + Oxlint) + tsc
+        # type-check + `vp test` (Vitest); build.test.ts builds lib/ as part of
+        # the run.
+        run: vp run test
+
+      - name: Smoke-check the publishable tarball
+        # release.yml asserts the full manifest; this catches a broken `files`
+        # config without spending network time (lib/ was just built by the tests).
+        # `--ignore-scripts` keeps prepack from rebuilding lib/ during the smoke check.
+        run: |
+          vp pm pack --json -- --dry-run --ignore-scripts > "${RUNNER_TEMP}/pack.json"
+          node -e "
+            const manifest = require(process.env.RUNNER_TEMP + '/pack.json');
+            const packaged = new Set(manifest.files.map((entry) => entry.path));
+            for (const required of ['lib/index.js', 'lib/types/index.d.ts', 'lib/client.js', 'cordis.patch.yml', 'icon.svg']) {
+              if (!packaged.has(required)) {
+                console.error('::error::publishable tarball is missing ' + required);
+                process.exit(1);
+              }
+            }
+            console.log('tarball smoke check passed (' + manifest.files.length + ' entries)');
+          "
