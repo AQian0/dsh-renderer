@@ -1,27 +1,116 @@
 /**
  * dsh-renderer Host entry (`renderer` bundle row).
  *
+ * Responsibilities on the Host:
+ * 1. Validate and normalize plugin configuration through Schemastery.
+ * 2. Publish normalized configuration to the Web GUI via `webserver/index-inject`
+ *    (`globalThis.__DSH_RENDERER_CONFIG__`) so the browser half stays in sync
+ *    without duplicating configuration storage.
+ * 3. Optionally bridge base64 `data:image/*` payloads returned by third-party
+ *    tools into durable DSH `ImageBlock` attachments when `bridgeToolDataImages`
+ *    is enabled and `ctx.attachments` is mounted.
+ *
  * @module dsh-renderer
  */
 
 import type { Context } from '@deepseek-ai/cordis';
-import { Config, resolveConfig, type RendererPluginConfig } from './config.ts';
+import {
+  Config,
+  DEFAULT_RENDERER_CONFIG,
+  RENDERER_CONFIG_GLOBAL,
+  SUPPORTED_FENCE_LANGUAGES,
+  normalizeClientConfig,
+  resolveConfig,
+  type DefaultViewMode,
+  type FenceLanguage,
+  type HtmlInteractiveMode,
+  type RendererPluginConfig,
+} from './config.ts';
+import {
+  bridgeToolResultDataImages,
+  type HostAttachmentsService,
+  type PostToolAcceptDecision,
+  type ToolExecutionOutcome,
+} from './host/media-bridge.ts';
 
 /** Cordis plugin name. */
 export const name = 'renderer';
 
-/** Host services required before {@link apply} runs. */
+/** Host services required before {@link apply} runs (none: optional hooks bind lazily). */
 export const inject = [] as const;
 
-export { Config, resolveConfig };
-export type { RendererPluginConfig };
+export {
+  Config,
+  DEFAULT_RENDERER_CONFIG,
+  RENDERER_CONFIG_GLOBAL,
+  SUPPORTED_FENCE_LANGUAGES,
+  normalizeClientConfig,
+  resolveConfig,
+};
+export type { DefaultViewMode, FenceLanguage, HtmlInteractiveMode, RendererPluginConfig };
+
+/** Minimal structural view of Cordis event/service hooks not declared in `@deepseek-ai/cordis`. */
+interface HostExtensionContext {
+  on(event: string, listener: (...args: unknown[]) => unknown): () => void;
+  get?(name: string): unknown;
+}
+
+/** Structured index injection row consumed by `@deepseek-ai/dsh-host-webserver`. */
+interface GlobalIndexInjectionRow {
+  readonly kind: 'global';
+  readonly name: string;
+  readonly value: unknown;
+}
 
 /**
  * Activate the Host side of `@aqian0/dsh-renderer`.
  *
- * @param _ctx - live Cordis context.
+ * @param ctx - live Cordis context.
  * @param config - partial plugin configuration.
  */
-export function apply(_ctx: Context, config: Partial<RendererPluginConfig> = {}): void {
-  resolveConfig(config);
+export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}): void {
+  const resolved = resolveConfig(config);
+  const ext = ctx as unknown as HostExtensionContext;
+
+  // Publish normalized configuration into every served Web GUI boot HTML.
+  ext.on('webserver/index-inject', (rawTable: unknown) => {
+    if (!Array.isArray(rawTable)) return;
+    const row: GlobalIndexInjectionRow = {
+      kind: 'global',
+      name: RENDERER_CONFIG_GLOBAL,
+      value: resolved,
+    };
+    (rawTable as GlobalIndexInjectionRow[]).push(row);
+  });
+
+  // Optional tool output image bridge: stays inactive unless explicitly enabled.
+  if (resolved.bridgeToolDataImages) {
+    ext.on(
+      'tools/post-execute',
+      async (exec: unknown, result: unknown, next: unknown): Promise<PostToolAcceptDecision | unknown> => {
+        const nextFn = typeof next === 'function' ? (next as () => Promise<unknown>) : undefined;
+        const attachments = ext.get?.('attachments') as HostAttachmentsService | undefined;
+        if (
+          attachments === undefined ||
+          typeof attachments.saveImage !== 'function' ||
+          result === null ||
+          typeof result !== 'object'
+        ) {
+          return nextFn?.();
+        }
+        const execObj = exec !== null && typeof exec === 'object' ? (exec as Record<string, unknown>) : {};
+        const toolName = typeof execObj['name'] === 'string' ? execObj['name'] : 'tool';
+        const signal = execObj['signal'] instanceof AbortSignal ? execObj['signal'] : undefined;
+
+        const enriched = await bridgeToolResultDataImages(toolName, result as ToolExecutionOutcome, attachments, {
+          maxBytes: resolved.maxContentBytes,
+          signal,
+        });
+        if (enriched === null) {
+          return nextFn?.();
+        }
+        return { kind: 'accept', content: enriched } satisfies PostToolAcceptDecision;
+      },
+    );
+  }
 }
