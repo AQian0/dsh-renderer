@@ -20,26 +20,44 @@ let fenceInstanceSeq = 0;
 
 /**
  * DSH's Shiki fence alias map (`FenceCodeBlock`) includes `xml` and `html`
- * grammars, but omits `svg` and `htm` aliases. Clone the passed code-block
- * element with the canonical Shiki language when its `props.lang` matches so
- * `svg` and `htm` fences inherit DSH's native Shiki highlighting without
- * importing any internal DSH UI package.
+ * grammars, but omits `svg` and `htm` aliases. In `conversation.chat.markdown.fence`,
+ * `ui-renderer` wraps the owner's `<FenceCodeBlock>` inside `<HocContentBoundary>`,
+ * so we walk down at most 3 React element levels to clone the `<FenceCodeBlock>`
+ * with the canonical Shiki language (`xml` / `html`) while preserving boundaries
+ * and importing zero internal DSH UI packages.
  */
-function resolveHighlightedCodeChildren(React: ReactRuntime, lang: string, children: unknown): unknown {
-  const shikiAlias = lang === 'svg' ? 'xml' : lang === 'htm' ? 'html' : undefined;
+function rewriteFenceLang(
+  React: ReactRuntime,
+  node: unknown,
+  fromLang: string,
+  toLang: string,
+  depth: number,
+): unknown {
   if (
-    shikiAlias === undefined ||
     typeof React.isValidElement !== 'function' ||
     typeof React.cloneElement !== 'function' ||
-    !React.isValidElement(children)
+    !React.isValidElement(node)
   ) {
-    return children;
+    return node;
   }
-  const childProps = children.props;
-  if (childProps !== undefined && childProps['lang'] === lang) {
-    return React.cloneElement(children, { lang: shikiAlias });
+  const nodeProps = node.props;
+  if (nodeProps !== undefined && nodeProps['lang'] === fromLang) {
+    return React.cloneElement(node, { lang: toLang });
   }
-  return children;
+  if (depth <= 0 || nodeProps === undefined || nodeProps['children'] === undefined) {
+    return node;
+  }
+  const nextChild = rewriteFenceLang(React, nodeProps['children'], fromLang, toLang, depth - 1);
+  if (nextChild === nodeProps['children']) {
+    return node;
+  }
+  return React.cloneElement(node, { children: nextChild });
+}
+
+function resolveHighlightedCodeChildren(React: ReactRuntime, lang: string, children: unknown): unknown {
+  const shikiAlias = lang === 'svg' ? 'xml' : lang === 'htm' ? 'html' : undefined;
+  if (shikiAlias === undefined) return children;
+  return rewriteFenceLang(React, children, lang, shikiAlias, 3);
 }
 
 /** Derive a concise human-readable title from fence metadata or `<title>` tag. */
