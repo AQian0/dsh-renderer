@@ -10,6 +10,7 @@
 
 import { RENDERER_CONFIG_GLOBAL, normalizeClientConfig } from './shared/config-defaults.ts';
 import { ArtifactStore, SandboxLruPool } from './shared/sandbox-core.ts';
+import { ARTIFACT_TOOL_NAME, createArtifactToolViewComponent } from './client/artifact-toolview.ts';
 import { createComplexOverflowLayerComponent, createFenceLayerComponent } from './client/fence-layer.ts';
 import { DICTIONARIES, EN_DICT, LOCALE_NAMESPACE, type LocaleKey } from './client/locales.ts';
 import { injectRendererStyles } from './client/styles.ts';
@@ -207,10 +208,29 @@ function createApply(hostRequire: RequireFn) {
       );
     }
 
-    // 6. Register right-Sidebar Artifact workbench + fullscreen modal fallback.
+    // 6. Register custom `tool.call.toolview` card for `render_artifact`.
+    if (config.enableArtifactTool) {
+      const ArtifactToolView = createArtifactToolViewComponent(env);
+      runOwnedEffect(
+        ctx,
+        () =>
+          ctx.slots?.inject('tool.call.toolview', () =>
+            ctx.slots?.register(
+              {
+                name: 'tool.call.toolview',
+                key: ARTIFACT_TOOL_NAME,
+              },
+              ArtifactToolView,
+            ),
+          ),
+        'dsh-renderer: artifact-toolview',
+      );
+    }
+
+    // 7. Register right-Sidebar Artifact workbench + fullscreen modal fallback.
     runOwnedEffect(ctx, () => registerWorkbench(ctx, env), 'dsh-renderer: workbench');
 
-    // 7. Register non-destructive `turnTail` fallback for raw HTML/SVG and data:image/* prose.
+    // 8. Register non-destructive `turnTail` fallback for raw HTML/SVG and data:image/* prose.
     if (config.enableTurnMediaFallback) {
       const TurnMedia = createTurnMediaComponent(env);
       runOwnedEffect(

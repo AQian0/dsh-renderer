@@ -105,6 +105,33 @@ export interface ChatNodeLike {
   };
 }
 
+/** Structural subset of DSH's `PartialArguments` lazy reader shared across tool phases. */
+export interface PartialArgumentsLike {
+  has?(key: string): boolean;
+  complete?(key: string): boolean;
+  text?(key: string): string | undefined;
+  stringLength?(key: string, options?: { readonly step?: number; readonly offset?: number }): number | undefined;
+}
+
+/** Structural subset of `tool.call.toolview` owner + standard props across preparing/start/result. */
+export interface ToolCallSlotProps {
+  readonly phase: 'preparing' | 'start' | 'result';
+  readonly callId: string;
+  readonly toolName: string;
+  readonly sessionId?: string | undefined;
+  readonly block: {
+    readonly callId?: string;
+    readonly kind?: string;
+    readonly name?: string;
+    readonly args?: PartialArgumentsLike;
+    readonly argsRaw?: string;
+    readonly call?: { readonly name?: string; readonly argsRaw?: string } | null;
+    readonly content?: readonly { readonly type?: string; readonly text?: string }[];
+    readonly isError?: boolean;
+    readonly error?: { readonly name?: string; readonly code?: string; readonly reason?: string };
+  };
+}
+
 /** Props passed to `sidebar.right.pane.tab` and `sidebar.right.pane.tab.title` keyed entries. */
 export interface SidebarRightTabProps {
   readonly useTabInfo?: () => {

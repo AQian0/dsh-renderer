@@ -2,107 +2,42 @@
  * `conversation.chat.markdown.fence` HOC layers:
  *
  * 1. `createFenceLayerComponent` (keyed `html` / `svg`):
- *    - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
- *    - When the HTML or SVG fence is complex and `complexContentToSidebar` is enabled,
- *      renders a compact DSH-native Document Expand Card that opens in the right Sidebar.
- *    - Otherwise renders inline inside a single-header DSH preview card.
+ *    - While `streaming === true`, collapses early into a live "Generating…" Document Card
+ *      as soon as full-document / large-canvas / explicit-sidebar / complexity signals appear;
+ *      lightweight snippets stream inline verbatim without flicker.
+ *    - Once settled, complex HTML/SVG renders as a clickable DSH Document Card opening in
+ *      the right Sidebar; simple HTML/SVG renders inline inside a single-header DSH card.
  *
  * 2. `createComplexOverflowLayerComponent` (wildcard layer for all other languages):
- *    - Passes streaming, handled visual languages, and ordinary/short code blocks through
- *      untouched (`props.children`).
+ *    - Passes handled visual languages and ordinary/short code blocks through untouched.
  *    - Collapses overly complex or long code, Markdown, structured-data, and diff fences
- *      into the same DSH-native Document Expand Card that opens in the right Sidebar.
+ *      (including mid-stream early collapse) into the same DSH Document Card.
  *
  * @module dsh-renderer/client/fence-layer
  */
 
 import {
   analyzeFenceComplexity,
+  classifyContentCategory,
   computeArtifactId,
   deriveFenceDocumentTitle,
-  formatByteSize,
-  formatFenceLanguageLabel,
-  type ContentCategory,
-  type ContentComplexityAnalysis,
+  shouldCollapseWhileStreaming,
 } from '../shared/content-complexity.ts';
 import type { ArtifactKind } from '../shared/sandbox-core.ts';
 import { utf8ByteLength } from '../shared/sanitize.ts';
 import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
-import { renderIcon, type IconName } from './icons.ts';
+import { fallbackDocumentTitle, renderDocumentCard } from './document-card.ts';
+import { renderIcon } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
 import type { ClientEnv, FenceSlotProps } from './types.ts';
 
 let fenceInstanceSeq = 0;
 
-/** Choose the localized document-type label shown in the Document Expand Card metadata row. */
-function documentTypeLabel(env: ClientEnv, category: ContentCategory, lang: string): string {
-  if (category === 'html') return env.t('htmlDocument');
-  if (category === 'svg') return env.t('svgDocument');
-  if (category === 'markdown') return env.t('markdownDocument');
-  return formatFenceLanguageLabel(lang);
-}
-
-/** Choose the fallback title when neither fence metadata nor source content provides one. */
-function fallbackDocumentTitle(env: ClientEnv, category: ContentCategory, lang: string): string {
-  if (category === 'html') return env.t('htmlDocument');
-  if (category === 'svg') return env.t('svgDocument');
-  if (category === 'markdown') return env.t('markdownDocument');
-  return env.t('codeDocument', { lang: formatFenceLanguageLabel(lang) });
-}
-
-/** Choose the 20x20 document sheet icon for a Document Expand Card category. */
-function iconForCategory(category: ContentCategory): IconName {
-  if (category === 'html') return 'htmlDoc';
-  if (category === 'svg') return 'svgDoc';
-  if (category === 'markdown') return 'textDoc';
-  return 'codeDoc';
-}
-
-/** Shared DSH-native Document Expand Card rendered in Chat for complex content. */
-function renderDocumentExpandCard(
-  env: ClientEnv,
-  options: {
-    readonly category: ContentCategory;
-    readonly lang: string;
-    readonly title: string;
-    readonly analysis: ContentComplexityAnalysis;
-    readonly onOpen: () => void;
-  },
-): unknown {
-  const { React, t } = env;
-  const h = React.createElement;
-  const typeLabel = documentTypeLabel(env, options.category, options.lang);
-  const metaSummary = t('docMeta', {
-    type: typeLabel,
-    lines: options.analysis.metrics.lines,
-    size: formatByteSize(options.analysis.metrics.bytes),
-  });
-
-  return h(
-    'button',
-    {
-      type: 'button',
-      className: 'dshr-doc-card',
-      'data-dshr-document-card': options.category,
-      'data-dshr-lang': options.lang,
-      title: t('openDocumentNamed', { title: options.title }),
-      'aria-label': t('openDocumentNamed', { title: options.title }),
-      onClick: options.onOpen,
-    },
-    h(
-      'span',
-      { className: 'dshr-doc-icon', 'aria-hidden': true },
-      renderIcon(React, iconForCategory(options.category), 20),
-    ),
-    h(
-      'span',
-      { className: 'dshr-doc-details' },
-      h('span', { className: 'dshr-doc-title' }, options.title),
-      h('span', { className: 'dshr-doc-meta' }, metaSummary),
-    ),
-    h('span', { className: 'dshr-doc-chevron', 'aria-hidden': true }, renderIcon(React, 'chevronRight', 16)),
-  );
+/** Count non-empty lines quickly for live streaming progress readouts. */
+function countLines(code: string): number {
+  const trimmed = code.trim();
+  return trimmed.length === 0 ? 0 : trimmed.split(/\r?\n/).length;
 }
 
 /** Create the HOC component registered into `conversation.chat.markdown.fence` for `html` and `svg`. */
@@ -123,9 +58,21 @@ export function createFenceLayerComponent(env: ClientEnv) {
     const [copied, setCopied] = React.useState<boolean>(false);
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
     const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const collapsedDuringStreamRef = React.useRef<boolean>(false);
     const instanceIdRef = React.useRef<string | null>(null);
     if (instanceIdRef.current === null) {
       instanceIdRef.current = `fence-${++fenceInstanceSeq}`;
+    }
+
+    const streamingCollapse = React.useMemo(() => {
+      if (!props.streaming || !config.complexContentToSidebar) return false;
+      if (collapsedDuringStreamRef.current) return true;
+      return shouldCollapseWhileStreaming(kind, props.code, props.meta);
+    }, [props.streaming, kind, props.code, props.meta]);
+    if (streamingCollapse) {
+      collapsedDuringStreamRef.current = true;
+    } else if (!props.streaming) {
+      collapsedDuringStreamRef.current = false;
     }
 
     const complexity = React.useMemo(
@@ -144,9 +91,9 @@ export function createFenceLayerComponent(env: ClientEnv) {
           kind,
           props.code,
           props.meta,
-          useDocumentCard ? fallbackDocumentTitle(env, kind, kind) : kind,
+          useDocumentCard || streamingCollapse ? fallbackDocumentTitle(env, kind, kind) : kind,
         ),
-      [kind, props.code, props.meta, useDocumentCard],
+      [kind, props.code, props.meta, useDocumentCard, streamingCollapse],
     );
 
     // Pre-hydrate settled complex artifacts into ArtifactStore so restored right-Sidebar
@@ -178,8 +125,19 @@ export function createFenceLayerComponent(env: ClientEnv) {
       setView(next);
     };
 
-    // Never mount sandboxes or collapse into a document card while still streaming tokens.
+    // During streaming: collapse complex documents immediately into a live progress card;
+    // keep short/simple snippets in DSH's native streaming code block until settled.
     if (props.streaming) {
+      if (streamingCollapse) {
+        return renderDocumentCard(env, {
+          state: 'streaming',
+          category: kind,
+          lang: kind,
+          title,
+          lines: countLines(props.code),
+          bytes: utf8ByteLength(props.code),
+        });
+      }
       return props.children ?? null;
     }
 
@@ -225,11 +183,13 @@ export function createFenceLayerComponent(env: ClientEnv) {
 
     // Complex HTML or SVG renders as a compact DSH-native Document Expand Card in the Chat stream.
     if (useDocumentCard && complexity !== null) {
-      return renderDocumentExpandCard(env, {
+      return renderDocumentCard(env, {
+        state: 'ready',
         category: complexity.category,
         lang: kind,
         title,
-        analysis: complexity,
+        lines: complexity.metrics.lines,
+        bytes: complexity.metrics.bytes,
         onOpen: () => handleOpen('sidebar'),
       });
     }
@@ -393,6 +353,18 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
   return function ComplexFenceOverflowLayer(props: FenceSlotProps): unknown {
     const normalizedLang = (props.lang ?? '').trim().toLowerCase();
     const skipForVisualLayer = handledVisualLangs.has(normalizedLang);
+    const collapsedDuringStreamRef = React.useRef<boolean>(false);
+
+    const streamingCollapse = React.useMemo(() => {
+      if (skipForVisualLayer || !props.streaming || !config.complexContentToSidebar) return false;
+      if (collapsedDuringStreamRef.current) return true;
+      return shouldCollapseWhileStreaming(normalizedLang, props.code, props.meta);
+    }, [skipForVisualLayer, props.streaming, normalizedLang, props.code, props.meta]);
+    if (streamingCollapse) {
+      collapsedDuringStreamRef.current = true;
+    } else if (!props.streaming) {
+      collapsedDuringStreamRef.current = false;
+    }
 
     const complexity = React.useMemo(
       () =>
@@ -407,6 +379,8 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
     const shouldCollapse =
       complexity !== null && complexity.isComplex && utf8ByteLength(props.code) <= config.maxContentBytes;
 
+    const category = complexity?.category ?? classifyContentCategory(normalizedLang);
+
     const artifactId = React.useMemo(
       () => (shouldCollapse ? computeArtifactId(artifactKind, props.code, normalizedLang) : ''),
       [shouldCollapse, artifactKind, props.code, normalizedLang],
@@ -414,15 +388,15 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
 
     const title = React.useMemo(
       () =>
-        shouldCollapse && complexity !== null
+        shouldCollapse || streamingCollapse
           ? deriveFenceDocumentTitle(
               normalizedLang,
               props.code,
               props.meta,
-              fallbackDocumentTitle(env, complexity.category, normalizedLang),
+              fallbackDocumentTitle(env, category, normalizedLang),
             )
           : '',
-      [shouldCollapse, complexity, normalizedLang, props.code, props.meta],
+      [shouldCollapse, streamingCollapse, normalizedLang, props.code, props.meta, category],
     );
 
     React.useEffect(() => {
@@ -439,28 +413,46 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
       });
     }, [shouldCollapse, artifactId, artifactKind, normalizedLang, title, props.code, props.sessionId]);
 
-    if (skipForVisualLayer || props.streaming || !shouldCollapse || complexity === null) {
+    if (skipForVisualLayer) {
       return props.children ?? null;
     }
 
-    const handleOpen = (): void => {
-      openArtifact({
-        id: artifactId,
-        kind: artifactKind,
-        lang: normalizedLang,
-        title,
-        code: props.code,
-        sessionId: props.sessionId,
-        destination: 'sidebar',
-      });
-    };
+    if (props.streaming) {
+      if (streamingCollapse) {
+        return renderDocumentCard(env, {
+          state: 'streaming',
+          category,
+          lang: normalizedLang || 'text',
+          title,
+          lines: countLines(props.code),
+          bytes: utf8ByteLength(props.code),
+        });
+      }
+      return props.children ?? null;
+    }
 
-    return renderDocumentExpandCard(env, {
+    if (!shouldCollapse || complexity === null) {
+      return props.children ?? null;
+    }
+
+    return renderDocumentCard(env, {
+      state: 'ready',
       category: complexity.category,
       lang: normalizedLang || 'text',
       title,
-      analysis: complexity,
-      onOpen: handleOpen,
+      lines: complexity.metrics.lines,
+      bytes: complexity.metrics.bytes,
+      onOpen: () => {
+        openArtifact({
+          id: artifactId,
+          kind: artifactKind,
+          lang: normalizedLang,
+          title,
+          code: props.code,
+          sessionId: props.sessionId,
+          destination: 'sidebar',
+        });
+      },
     });
   };
 }

@@ -4,8 +4,11 @@
 
 ## 功能特性（Phase 1）
 
-- **对话流 Fence 可视化渲染（`conversation.chat.markdown.fence`）**：
-  - 支持 `html` 与 `svg` 代码块，流式输出阶段保持原生代码高亮（零闪烁），完成后按复杂度自动分流展示；
+- **原生 `render_artifact` 工具与流式卡片视图（Host `ctx.tools` + `ctx.systemPrompt` + Client `tool.call.toolview`）**：
+  - 默认注册 `render_artifact` 工具与精简提示词引导：模型输出复杂交互 HTML、大型 SVG 架构图或长文档/代码时，从第 1 个 token 起就在对话流中渲染「正在生成…」的 DSH 文档卡片（基于 DSH `PartialArguments` 实时展示标题与体积进度，正文零代码刷屏）；
+  - 产物内容持久记录在 DSH 会话日志中，刷新页面、切换或回放历史会话仍可随时点击展开至右侧边栏（默认保持点击展开，可通过 `autoOpenArtifact: true` 开启完成后自动弹出侧栏）。
+- **对话流 Fence 可视化渲染与流式提前折叠（`conversation.chat.markdown.fence`）**：
+  - 支持 `html` 与 `svg` 代码块，并在流式输出期间对高复杂度内容提前折叠为「生成中」文档卡片，避免先刷出几百行代码再突然塌缩；轻量片段仍保持原位流式高亮与行内渲染；
   - **高复杂度内容自动侧栏展开卡片（Antigravity / DSH 原生卡片风格）**：不局限于 HTML——当 HTML（完整页面、交互脚本、全屏视口布局或 Canvas/WebGL）、SVG（大型架构图、密集图元/文字节点）或任意其他语言的代码块/文档（超长代码模块、多节 Markdown 文档、大型 JSON/YAML/SQL 数据、多文件 Diff 等）复杂度过高时（或围栏元信息标注 `sidebar`/`artifact`/`document`），对话流中自动折叠为符合 DSH 原生视觉风格的整卡可点击展开卡片（按类型匹配图标、自动提取标题、行数与体积及右侧轻箭头指示），点击任意区域即可在右侧边栏工作台打开展示（围栏元信息标注 `inline` 或关闭 `complexContentToSidebar` 可强制保留行内）；
   - **Shiki 原生语法高亮**：内置 `@shikijs/core` + `@shikijs/engine-javascript`（纯 JS 正则引擎，无 WASM）及常用语言语法包（`html`/`css`/`js`/`ts`/`xml`/`json`/`yaml`/`markdown`/`python`/`bash`/`sql`/`go`/`rust`/`diff`），直接复用 DSH 的 `--shiki-*` 主题变量，在对话流卡片、右侧工作台与全屏弹窗中提供一致的浅/深色源码高亮；
   - **HTML 交互沙箱**：直接在隔离的不透明沙箱（`Blob URL` + `<iframe sandbox="allow-scripts">`，严禁 `allow-same-origin`）中运行，具备内容高度自动贴合、宿主浅/深色主题同步与全局 LRU 休眠回收；
@@ -31,6 +34,8 @@
         allowExternalResources: false
         enableWorkbench: true
         complexContentToSidebar: true
+        enableArtifactTool: true
+        autoOpenArtifact: false
         enableTurnMediaFallback: true
         bridgeToolDataImages: false
         maxContentBytes: 524288
@@ -47,7 +52,7 @@
 ├── src/
 │   ├── index.ts             # Host 插件入口（webserver/index-inject 与可选图像桥接）
 │   ├── config.ts            # Schemastery 配置 schema 与规范化逻辑
-│   ├── host/                # Host 侧辅助模块（media-bridge）
+│   ├── host/                # Host 侧辅助模块（render_artifact 工具与提示词、media-bridge）
 │   ├── shared/              # Host/Client 共享纯模块（默认配置、多类型内容复杂度分析、HTML/SVG 净化、媒体提取、LRU 沙箱核心）
 │   ├── client.ts            # Web Client 入口（经 vite.client.config.ts 打包为单一 IIFE lib/client.js）
 │   └── client/              # 浏览器渲染模块（styles/locales/theme/sandbox/svg-view/fence-layer/workbench/turn-media）

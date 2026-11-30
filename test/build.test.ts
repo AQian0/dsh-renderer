@@ -571,6 +571,10 @@ test('the client bundle survives re-execution as a classic script without leakin
   assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'conversation.chat.turnTail'));
   assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'sidebar.right.pane.tab'));
   assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'sidebar.right.pane.tab.title'));
+  const toolViewEntry = registeredSlots.find(
+    (entry) => entry.definition['name'] === 'tool.call.toolview' && entry.definition['key'] === 'render_artifact',
+  );
+  assert.ok(typeof toolViewEntry?.component === 'function', 'render_artifact toolview is registered');
   assert.equal(registeredTabs.length, 1);
   assert.equal(registeredTabs[0]?.['kind'], 'dsh-renderer:artifact');
 
@@ -587,6 +591,22 @@ test('the client bundle survives re-execution as a classic script without leakin
   const simpleTree = renderHtmlFence({ lang: 'html', code: '<div>Simple badge</div>', streaming: false });
   assert.equal(simpleTree.props?.['className'], 'dshr-card');
   assert.equal(simpleTree.props?.['data-dshr-fence'], 'html');
+
+  // Streaming early-collapse: simple HTML stays passthrough while full HTML document collapses mid-stream.
+  const streamingFallback = { type: 'pre', props: {}, children: ['streaming'] };
+  assert.equal(
+    renderHtmlFence({ lang: 'html', code: '<div>Hi', streaming: true, children: streamingFallback }),
+    streamingFallback,
+  );
+  const streamingDocTree = renderHtmlFence({
+    lang: 'html',
+    code: '<!doctype html><html><head><title>Live Demo</title>',
+    streaming: true,
+    children: streamingFallback,
+  });
+  assert.equal(streamingDocTree.type, 'div');
+  assert.equal(streamingDocTree.props?.['className'], 'dshr-doc-card');
+  assert.equal(streamingDocTree.props?.['data-dshr-state'], 'streaming');
 
   const complexHtml = `<!doctype html><html><head><title>Complex App</title><style>body{height:100vh;position:fixed}</style></head><body><canvas id="c"></canvas><script>const ctx=c.getContext('2d');requestAnimationFrame(()=>{});</script></body></html>`;
   const complexTree = renderHtmlFence({ lang: 'html', code: complexHtml, streaming: false });
@@ -654,6 +674,62 @@ test('the client bundle survives re-execution as a classic script without leakin
     }),
   });
   assert.equal(codeTitleTree.children?.[1], 'src/processor.ts');
+
+  // Exercise the `render_artifact` custom tool.call.toolview across preparing, settled, and error states.
+  const renderToolView = toolViewEntry.component as (props: Record<string, unknown>) => VNode;
+  const preparingView = renderToolView({
+    phase: 'preparing',
+    callId: 'call-1',
+    toolName: 'render_artifact',
+    block: {
+      phase: 'preparing',
+      args: {
+        text: (k: string) => (k === 'title' ? 'Interactive Report' : k === 'kind' ? 'html' : undefined),
+        stringLength: (k: string) => (k === 'content' ? 2048 : undefined),
+      },
+    },
+  });
+  assert.equal(preparingView.type, 'div');
+  assert.equal(preparingView.props?.['className'], 'dshr-doc-card');
+  assert.equal(preparingView.props?.['data-dshr-state'], 'streaming');
+
+  const settledView = renderToolView({
+    phase: 'result',
+    callId: 'call-1',
+    toolName: 'render_artifact',
+    block: {
+      kind: 'tool-result',
+      isError: false,
+      call: {
+        name: 'render_artifact',
+        argsRaw: JSON.stringify({
+          title: 'Interactive Report',
+          kind: 'html',
+          content: '<!doctype html><html><body><h1>Report</h1></body></html>',
+        }),
+      },
+    },
+  });
+  assert.equal(settledView.type, 'button');
+  assert.equal(settledView.props?.['className'], 'dshr-doc-card');
+  assert.equal(settledView.props?.['data-dshr-state'], 'ready');
+  (settledView.props?.['onClick'] as (() => void) | undefined)?.();
+  assert.equal(openedResources.length, 4);
+  assert.match(openedResources[3]!.address, /^dsh-resource:\/\/dsh-renderer\/artifact\/html-/);
+
+  const errorView = renderToolView({
+    phase: 'result',
+    callId: 'call-2',
+    toolName: 'render_artifact',
+    block: {
+      kind: 'tool-result',
+      isError: true,
+      content: [{ type: 'text', text: 'content exceeds limit' }],
+      call: { name: 'render_artifact', argsRaw: JSON.stringify({ title: 'Huge', kind: 'html' }) },
+    },
+  });
+  assert.equal(errorView.type, 'div');
+  assert.equal(errorView.props?.['data-dshr-state'], 'error');
 
   // Verify all owned effects tear down cleanly without throwing.
   for (const cleanup of cleanups) {

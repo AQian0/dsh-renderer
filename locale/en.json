@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Custom renderer",
-    "description": "Sandboxed HTML/SVG fence preview, right-Sidebar document cards for complex HTML/SVG/code blocks, and inline visual media fallback for DeepSeek Harness."
+    "description": "First-class render_artifact streaming cards, sandboxed HTML/SVG previews, right-Sidebar workbench for complex content, and inline visual media fallback for DeepSeek Harness."
   }
 }
