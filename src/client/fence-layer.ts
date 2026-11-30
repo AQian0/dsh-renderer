@@ -14,9 +14,33 @@ import { utf8ByteLength } from '../shared/sanitize.ts';
 import { renderIcon } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
-import type { ClientEnv, FenceSlotProps } from './types.ts';
+import type { ClientEnv, FenceSlotProps, ReactRuntime } from './types.ts';
 
 let fenceInstanceSeq = 0;
+
+/**
+ * DSH's Shiki fence alias map (`FenceCodeBlock`) includes `xml` and `html`
+ * grammars, but omits `svg` and `htm` aliases. Clone the passed code-block
+ * element with the canonical Shiki language when its `props.lang` matches so
+ * `svg` and `htm` fences inherit DSH's native Shiki highlighting without
+ * importing any internal DSH UI package.
+ */
+function resolveHighlightedCodeChildren(React: ReactRuntime, lang: string, children: unknown): unknown {
+  const shikiAlias = lang === 'svg' ? 'xml' : lang === 'htm' ? 'html' : undefined;
+  if (
+    shikiAlias === undefined ||
+    typeof React.isValidElement !== 'function' ||
+    typeof React.cloneElement !== 'function' ||
+    !React.isValidElement(children)
+  ) {
+    return children;
+  }
+  const childProps = children.props;
+  if (childProps !== undefined && childProps['lang'] === lang) {
+    return React.cloneElement(children, { lang: shikiAlias });
+  }
+  return children;
+}
 
 /** Derive a concise human-readable title from fence metadata or `<title>` tag. */
 function deriveArtifactTitle(lang: string, code: string, meta?: string): string {
@@ -56,9 +80,11 @@ export function createFenceLayerComponent(env: ClientEnv) {
       setView(next);
     };
 
+    const highlightedChildren = resolveHighlightedCodeChildren(React, props.lang, props.children);
+
     // Never mount sandboxes while the assistant is still streaming tokens.
     if (props.streaming) {
-      return props.children ?? null;
+      return highlightedChildren ?? null;
     }
 
     const oversize = utf8ByteLength(props.code) > config.maxContentBytes;
@@ -67,7 +93,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
         'div',
         { className: 'dshr-card', 'data-dshr-oversize': 'true' },
         h('div', { className: 'dshr-notice' }, t('oversizeNotice')),
-        h('div', { className: 'dshr-code-wrap' }, props.children),
+        h('div', { className: 'dshr-code-wrap' }, highlightedChildren),
       );
     }
 
@@ -179,7 +205,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
                 className: 'dshr-code-wrap',
                 style: view === 'code' ? undefined : { display: 'none' },
               },
-              props.children,
+              highlightedChildren,
             )
           : null,
         mountedPreview
