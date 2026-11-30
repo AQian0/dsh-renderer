@@ -240,6 +240,7 @@ export const RENDERER_STYLES = `
   position: fixed;
   inset: 0;
   z-index: 1200;
+  pointer-events: auto;
   background: rgba(0, 0, 0, 0.56);
   display: flex;
   align-items: center;
