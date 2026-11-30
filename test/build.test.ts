@@ -157,6 +157,11 @@ async function buildLib(): Promise<void> {
     const result = await execFileAsync(tscCommand(), ['-p', project], { cwd: packageDir, timeout: 180_000 });
     assert.equal(String(result.stderr).trim(), '', `tsc -p ${project} stderr: ${String(result.stderr)}`);
   }
+  const vpResult = await execFileAsync('vp', ['build', '--config', 'vite.client.config.ts'], {
+    cwd: packageDir,
+    timeout: 180_000,
+  });
+  assert.equal(String(vpResult.stderr).trim(), '', `vp build client stderr: ${String(vpResult.stderr)}`);
 }
 
 test('the documented build emits lib/ and lib/types/ for every source module', async () => {
@@ -418,6 +423,7 @@ test('the bare package name resolves and activates cleanly on a real Cordis cont
       applyType: typeof root.apply,
       sameConfig: root.Config === configModule.Config,
       resolved: configModule.resolveConfig({}),
+      defaults: configModule.DEFAULT_RENDERER_CONFIG,
     }));
   `;
   const { stdout, stderr } = await execFileAsync(process.execPath, ['--input-type=module', '-e', probe], {
@@ -431,17 +437,23 @@ test('the bare package name resolves and activates cleanly on a real Cordis cont
     applyType: string;
     sameConfig: boolean;
     resolved: Record<string, unknown>;
+    defaults: Record<string, unknown>;
   };
   assert.equal(result.name, 'renderer');
   assert.deepEqual(result.inject, []);
   assert.equal(result.applyType, 'function');
   assert.equal(result.sameConfig, true);
-  assert.deepEqual(result.resolved, {});
+  assert.deepEqual(result.resolved, result.defaults);
 });
 
 test('the client bundle survives re-execution as a classic script without leaking globals', () => {
   const source = readFileSync(join(packageDir, 'lib', 'client.js'), 'utf8');
   assert.doesNotMatch(source, /^\s*(import|export)\s/m, 'a client bundle must be a classic script, not an ES module');
+  assert.doesNotMatch(
+    source,
+    /sandbox\s*:\s*["'][^"']*allow-same-origin/i,
+    'sandboxes must never combine allow-scripts with allow-same-origin',
+  );
 
   interface LoaderModule {
     readonly id: string;
@@ -469,20 +481,64 @@ test('the client bundle survives re-execution as a classic script without leakin
   const lexical = new Script('typeof CLIENT_BUNDLE_ID').runInContext(context) as string;
   assert.equal(lexical, 'undefined', 'top-level bindings stay inside the bundle scope');
 
+  const reactStub = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type: unknown, props?: unknown, ...children: unknown[]) => ({ type, props, children }),
+    useState: (initial: unknown) => [typeof initial === 'function' ? (initial as () => unknown)() : initial, () => {}],
+    useEffect: () => {},
+    useMemo: (fn: () => unknown) => fn(),
+    useCallback: (fn: unknown) => fn,
+    useRef: (initial: unknown) => ({ current: initial }),
+  };
+
   const clientModule = registered[0]!.factory((id) => {
+    if (id === 'react') return reactStub;
     throw new Error(`unexpected host module request: ${id}`);
   });
   assert.deepEqual([...(clientModule.inject ?? [])], ['slots', 'locale']);
   assert.equal(typeof clientModule.apply, 'function');
 
   const dictionariesByNamespace: Record<string, Record<string, Record<string, string>>> = {};
+  const registeredSlots: Array<Record<string, unknown>> = [];
+  const registeredTabs: Array<Record<string, unknown>> = [];
+  const cleanups: Array<() => void> = [];
+
   clientModule.apply?.({
     locale: {
       register: (namespace: string, dictionaries: Record<string, Record<string, string>>) => {
         dictionariesByNamespace[namespace] = dictionaries;
+        return () => {};
+      },
+      bind: () => (key: string) => key,
+    },
+    slots: {
+      inject: (_name: string, callback: () => unknown) => {
+        const dispose = callback();
+        return typeof dispose === 'function' ? (dispose as () => void) : () => {};
+      },
+      register: (definition: Record<string, unknown>) => {
+        registeredSlots.push(definition);
+        return () => {};
       },
     },
+    get: (service: string) => {
+      if (service === 'sidebarRightTabs') {
+        return {
+          register: (def: Record<string, unknown>) => {
+            registeredTabs.push(def);
+            return () => {};
+          },
+        };
+      }
+      return undefined;
+    },
+    on: () => () => {},
+    effect: (body: () => unknown) => {
+      const cleanup = body();
+      if (typeof cleanup === 'function') cleanups.push(cleanup as () => void);
+    },
   });
+
   const dictionaries = dictionariesByNamespace['dshRenderer'];
   assert.ok(dictionaries !== undefined, 'the client registers its locale namespace');
   assert.ok(dictionaries['zh'] !== undefined && dictionaries['en'] !== undefined, 'both zh and en baselines exist');
@@ -491,5 +547,22 @@ test('the client bundle survives re-execution as a classic script without leakin
     Object.keys(dictionaries['en']).sort(),
     'zh and en dictionaries must carry identical keys',
   );
+
+  // Verify fence layers, workbench tab, fullscreen modal, and turnTail media fallback are registered.
+  const fenceKeys = registeredSlots
+    .filter((entry) => entry['name'] === 'conversation.chat.markdown.fence')
+    .map((entry) => entry['key'])
+    .sort();
+  assert.deepEqual(fenceKeys, ['htm', 'html', 'svg']);
+  assert.ok(registeredSlots.some((entry) => entry['name'] === 'shell.overlay'));
+  assert.ok(registeredSlots.some((entry) => entry['name'] === 'conversation.chat.turnTail'));
+  assert.ok(registeredSlots.some((entry) => entry['name'] === 'sidebar.right.pane.tab'));
+  assert.equal(registeredTabs.length, 1);
+  assert.equal(registeredTabs[0]?.['kind'], 'dsh-renderer:artifact');
+
+  // Verify all owned effects tear down cleanly without throwing.
+  for (const cleanup of cleanups) {
+    assert.doesNotThrow(cleanup);
+  }
   assert.doesNotThrow(() => clientModule.apply?.({}));
 });
