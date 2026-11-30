@@ -174,12 +174,14 @@ export function sanitizeCss(css: string, allowExternalResources: boolean): strin
 }
 
 interface ParsedAttribute {
+  readonly rawName: string;
   readonly name: string;
   readonly value: string;
   readonly hasValue: boolean;
 }
 
 interface ParsedTag {
+  readonly rawName: string;
   readonly name: string;
   readonly isClosing: boolean;
   readonly selfClosing: boolean;
@@ -187,7 +189,7 @@ interface ParsedTag {
   readonly endIndex: number;
 }
 
-/** Parse one HTML tag starting at `input[start] === '<'`. Returns `null` if malformed. */
+/** Parse one HTML/SVG tag starting at `input[start] === '<'`. Returns `null` if malformed. */
 function parseHtmlTag(input: string, start: number): ParsedTag | null {
   const len = input.length;
   let i = start + 1;
@@ -204,7 +206,8 @@ function parseHtmlTag(input: string, start: number): ParsedTag | null {
     i += 1;
   }
   if (i === nameStart) return null;
-  const name = input.slice(nameStart, i).toLowerCase();
+  const rawName = input.slice(nameStart, i);
+  const name = rawName.toLowerCase();
 
   const attrs: ParsedAttribute[] = [];
   let selfClosing = false;
@@ -214,11 +217,11 @@ function parseHtmlTag(input: string, start: number): ParsedTag | null {
     if (i >= len) break;
     const ch = input[i]!;
     if (ch === '>') {
-      return { name, isClosing, selfClosing, attrs, endIndex: i + 1 };
+      return { rawName, name, isClosing, selfClosing, attrs, endIndex: i + 1 };
     }
     if (ch === '/' && input[i + 1] === '>') {
       selfClosing = true;
-      return { name, isClosing, selfClosing, attrs, endIndex: i + 2 };
+      return { rawName, name, isClosing, selfClosing, attrs, endIndex: i + 2 };
     }
 
     const attrStart = i;
@@ -229,7 +232,8 @@ function parseHtmlTag(input: string, start: number): ParsedTag | null {
       i += 1;
       continue;
     }
-    const attrName = input.slice(attrStart, i).toLowerCase();
+    const rawAttrName = input.slice(attrStart, i);
+    const attrName = rawAttrName.toLowerCase();
     while (i < len && /\s/.test(input[i]!)) i += 1;
 
     let value = '';
@@ -251,7 +255,7 @@ function parseHtmlTag(input: string, start: number): ParsedTag | null {
         value = input.slice(valStart, i);
       }
     }
-    attrs.push({ name: attrName, value, hasValue });
+    attrs.push({ rawName: rawAttrName, name: attrName, value, hasValue });
   }
 
   return null;
@@ -355,12 +359,12 @@ export function sanitizeStaticHtml(rawHtml: string, allowExternalResources = fal
     }
 
     if (tag.isClosing) {
-      output += `</${tag.name}>`;
+      output += `</${tag.rawName}>`;
       i = tag.endIndex;
       continue;
     }
 
-    // Rebuild safe attributes.
+    // Rebuild safe attributes while preserving original casing (required for XML/SVG).
     let attrOut = '';
     for (const attr of tag.attrs) {
       if (attr.name.startsWith('on') || FORBIDDEN_STATIC_ATTRS.has(attr.name)) {
@@ -369,7 +373,7 @@ export function sanitizeStaticHtml(rawHtml: string, allowExternalResources = fal
       if (attr.name === 'style') {
         const cleanInline = sanitizeCss(attr.value, allowExternalResources).trim();
         if (cleanInline.length > 0) {
-          attrOut += ` style="${escapeHtml(cleanInline)}"`;
+          attrOut += ` ${attr.rawName}="${escapeHtml(cleanInline)}"`;
         }
         continue;
       }
@@ -377,13 +381,13 @@ export function sanitizeStaticHtml(rawHtml: string, allowExternalResources = fal
         if (!isSafeStaticUrl(attr.name, attr.value, allowExternalResources)) {
           continue;
         }
-        attrOut += ` ${attr.name}="${escapeHtml(attr.value.trim())}"`;
+        attrOut += ` ${attr.rawName}="${escapeHtml(attr.value.trim())}"`;
         continue;
       }
       if (attr.hasValue) {
-        attrOut += ` ${attr.name}="${escapeHtml(attr.value)}"`;
+        attrOut += ` ${attr.rawName}="${escapeHtml(attr.value)}"`;
       } else {
-        attrOut += ` ${attr.name}`;
+        attrOut += ` ${attr.rawName}`;
       }
     }
 
@@ -391,7 +395,7 @@ export function sanitizeStaticHtml(rawHtml: string, allowExternalResources = fal
       attrOut += ' rel="noopener noreferrer"';
     }
 
-    output += `<${tag.name}${attrOut}${tag.selfClosing ? ' /' : ''}>`;
+    output += `<${tag.rawName}${attrOut}${tag.selfClosing ? ' /' : ''}>`;
     i = tag.endIndex;
 
     // For harmless raw-text elements (e.g. `<textarea>`, `<title>`), copy body verbatim until close.
@@ -400,7 +404,7 @@ export function sanitizeStaticHtml(rawHtml: string, allowExternalResources = fal
       const closeStart = input.toLowerCase().lastIndexOf(`</${tag.name}`, closeEnd);
       if (closeStart >= i) {
         output += input.slice(i, closeStart).replaceAll('<', '&lt;');
-        output += `</${tag.name}>`;
+        output += `</${tag.rawName}>`;
       }
       i = closeEnd;
     }

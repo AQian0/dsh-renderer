@@ -129,15 +129,18 @@ test('buildSandboxCsp differentiates static vs interactive and offline vs extern
   assert.match(interactiveExternal, /connect-src https:/);
 });
 
-test('prepareSvgForImage injects missing xmlns and strips embedded scripts', () => {
+test('prepareSvgForImage injects missing xmlns, preserves XML casing, and strips embedded scripts', () => {
   const raw =
-    '<svg viewBox="0 0 100 100" onload="alert(1)"><script>alert(2)</script><circle cx="50" cy="50" r="40"/></svg>';
+    '<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" onload="alert(1)"><defs><linearGradient id="g"><stop offset="0%" stop-color="#3b82f6"/></linearGradient></defs><script>alert(2)</script><circle cx="50" cy="50" r="40" fill="url(#g)"/></svg>';
   const prepared = prepareSvgForImage(raw);
   assert.ok(prepared !== null);
   assert.match(prepared, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(prepared, /viewBox="0 0 100 100"/);
+  assert.match(prepared, /preserveAspectRatio="xMidYMid meet"/);
+  assert.match(prepared, /<linearGradient id="g">[\s\S]*<\/linearGradient>/);
   assert.doesNotMatch(prepared, /<script\b/i);
   assert.doesNotMatch(prepared, /onload=/i);
-  assert.match(prepared, /<circle cx="50" cy="50" r="40" \/>/);
+  assert.match(prepared, /<circle cx="50" cy="50" r="40" fill="url\(#g\)" \/>/);
 
   // Existing xmlns is preserved without duplication.
   const withXmlns = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>';
