@@ -1,0 +1,4 @@
+# dsh-renderer bundle patch.
+- insert:
+    - id: renderer
+      name: '@aqian0/dsh-renderer'

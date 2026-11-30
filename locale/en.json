@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Custom renderer",
+    "description": "Extensible renderer plugin scaffold for DeepSeek Harness."
+  }
+}

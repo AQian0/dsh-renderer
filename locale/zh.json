@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "自定义渲染器",
+    "description": "面向 DeepSeek Harness 的可扩展渲染器插件基础框架。"
+  }
+}
