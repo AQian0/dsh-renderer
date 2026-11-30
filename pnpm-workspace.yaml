@@ -1,0 +1,17 @@
+# pnpm settings for this single-package repository.
+#
+# `vite-plus` bundles its own Vite/Vitest copies. Alias every transitive `vite`
+# request to the bundled core package and pin `vitest` to the bundled runner so
+# plugins never resolve a second, incompatible copy. Keep both overrides in sync
+# with `node_modules/vite-plus/package.json` (test/build.test.ts enforces this).
+# See https://viteplus.dev/guide/local-cli#manual-installation.
+overrides:
+  vite@*: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vitest@*: 5.1.1
+
+# The aliased Vite core may report a version outside Vitest's upstream `vite`
+# peer range. The alias above is the supported combination, so keep
+# `pnpm peers check` quiet about it.
+peerDependencyRules:
+  allowedVersions:
+    vite: '*'

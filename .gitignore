@@ -1,0 +1,40 @@
+# ─────────────────────────────────────────────────────────────
+# dsh-renderer 仓库忽略规则（jj 与 git 共用；jj 没有 .jjignore）
+#   * 忽略只影响是否纳入版本控制，不删除磁盘文件
+#   * 已跟踪的文件即使命中规则也不会自动停止跟踪，需要：
+#       jj file untrack <paths>
+# ─────────────────────────────────────────────────────────────
+
+# 依赖（pnpm 管理：`vp install` 生成，不入库）
+node_modules/
+
+# 构建产物（不入库，与官方上游一致）：`vp run build` 生成 lib/。
+# DSH 安装 bundle 时不执行构建，所以本地安装 / npm 发布之前都需要
+# 先构建一次（npm 发布由 prepack 自动构建）。
+lib/
+coverage/
+*.tsbuildinfo
+
+# 过程性目录：实验脚本、夹具与日志
+scratch/
+
+# 编辑器 / 系统临时文件
+*.log
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+editor-*.jjdescription
+
+# DSH 检出池（若在仓库内创建）
+.agents/worktrees/
+
+# 发包过程产物
+#   * tarball 由 `vp pm pack` / `npm publish` 生成，不入库
+#   * pnpm-lock.yaml 是工具链与 peer 依赖的唯一解析来源，必须提交
+#   * 其它包管理器的 lockfile 与可能含 token 的 .npmrc 不入库
+*.tgz
+package-lock.json
+yarn.lock
+.npmrc
