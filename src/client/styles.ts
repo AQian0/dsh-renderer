@@ -126,11 +126,25 @@ export const RENDERER_STYLES = `
   border-radius: 0 !important;
 }
 
+.dshr-frame-host {
+  position: relative;
+  width: 100%;
+  background: var(--dsw-alias-bg-base, #ffffff);
+  overflow: hidden;
+  contain: layout style;
+}
+
 .dshr-iframe {
   display: block;
   width: 100%;
+  height: 100%;
   border: none;
   background: var(--dsw-alias-bg-base, #ffffff);
+}
+
+.dshr-iframe-overlay {
+  position: absolute;
+  inset: 0;
 }
 
 .dshr-notice {

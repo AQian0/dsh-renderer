@@ -6,6 +6,10 @@
  *   NEVER `allow-same-origin`), managed by {@link SandboxLruPool}, with
  *   token-verified `postMessage` height/error/theme bridging.
  *
+ * Keeps a height-preserving `.dshr-frame-host` wrapper and double-buffers the
+ * static-to-interactive transition until the new iframe fires `onLoad` so
+ * toggling modes never collapses height to `0px` or flashes white.
+ *
  * @module dsh-renderer/client/sandbox
  */
 
@@ -68,6 +72,7 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
     const [wakeNonce, setWakeNonce] = React.useState(0);
     const [frameHeight, setFrameHeight] = React.useState<number>(Math.min(320, props.maxHeight));
     const [blobUrl, setBlobUrl] = React.useState<string | null>(null);
+    const [interactiveLoaded, setInteractiveLoaded] = React.useState(false);
     const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
     const tokenRef = React.useRef<string>(mintToken());
 
@@ -75,6 +80,7 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
     React.useEffect(() => {
       if (!props.interactive) {
         setSleeping(false);
+        setInteractiveLoaded(false);
         sandboxPool.release(props.sandboxId);
       }
     }, [props.interactive, props.sandboxId]);
@@ -83,11 +89,13 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
     React.useEffect(() => {
       if (!props.interactive || sleeping) {
         setBlobUrl(null);
+        setInteractiveLoaded(false);
         return;
       }
 
       const token = mintToken();
       tokenRef.current = token;
+      setInteractiveLoaded(false);
       props.onRuntimeError?.(null);
 
       sandboxPool.activate(props.sandboxId, () => {
@@ -148,13 +156,15 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       }
     }, [props.interactive, sleeping, themeSnap]);
 
+    // Keep the static document ready while static or while interactive is still loading (double-buffer).
+    const needStaticUnderlay = !props.interactive || !interactiveLoaded;
     const staticDoc = React.useMemo(() => {
-      if (props.interactive) return '';
+      if (!needStaticUnderlay) return '';
       return buildStaticHtmlDocument(props.code, {
         allowExternalResources: config.allowExternalResources,
         theme: themeSnap,
       });
-    }, [props.interactive, props.code, themeSnap]);
+    }, [needStaticUnderlay, props.code, themeSnap]);
 
     if (props.interactive && sleeping) {
       return h(
@@ -176,34 +186,36 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       );
     }
 
-    const heightStyle = props.fillHeight
+    const hostStyle = props.fillHeight
       ? { height: '100%', flex: '1 1 auto' }
       : { height: `${Math.min(props.maxHeight, Math.max(120, frameHeight))}px` };
 
-    if (!props.interactive) {
-      return h('iframe', {
-        className: 'dshr-iframe',
-        style: heightStyle,
-        sandbox: '',
-        srcDoc: staticDoc,
-        title: t('sandboxFrameTitle'),
-        'data-dshr-sandbox': 'static',
-      });
-    }
-
-    if (blobUrl === null) {
-      return null;
-    }
-
-    return h('iframe', {
-      ref: iframeRef,
-      key: blobUrl,
-      className: 'dshr-iframe',
-      style: heightStyle,
-      sandbox: 'allow-scripts',
-      src: blobUrl,
-      title: t('sandboxFrameTitle'),
-      'data-dshr-sandbox': 'interactive',
-    });
+    return h(
+      'div',
+      { className: 'dshr-frame-host', style: hostStyle },
+      needStaticUnderlay
+        ? h('iframe', {
+            key: 'static',
+            className: 'dshr-iframe',
+            sandbox: '',
+            srcDoc: staticDoc,
+            title: t('sandboxFrameTitle'),
+            'data-dshr-sandbox': 'static',
+          })
+        : null,
+      props.interactive && blobUrl !== null
+        ? h('iframe', {
+            ref: iframeRef,
+            key: blobUrl,
+            className: interactiveLoaded ? 'dshr-iframe' : 'dshr-iframe dshr-iframe-overlay',
+            style: interactiveLoaded ? undefined : { opacity: 0, pointerEvents: 'none' },
+            sandbox: 'allow-scripts',
+            src: blobUrl,
+            title: t('sandboxFrameTitle'),
+            'data-dshr-sandbox': 'interactive',
+            onLoad: () => setInteractiveLoaded(true),
+          })
+        : null,
+    );
   };
 }

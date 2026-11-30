@@ -42,7 +42,10 @@ export function createFenceLayerComponent(env: ClientEnv) {
     const [view, setView] = React.useState<'preview' | 'code'>(config.defaultView);
     const [interactive, setInteractive] = React.useState<boolean>(!isSvg && config.htmlInteractiveMode === 'auto');
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
-    const instanceIdRef = React.useRef<string>(`fence-${++fenceInstanceSeq}`);
+    const instanceIdRef = React.useRef<string | null>(null);
+    if (instanceIdRef.current === null) {
+      instanceIdRef.current = `fence-${++fenceInstanceSeq}`;
+    }
 
     // Never mount sandboxes while the assistant is still streaming tokens.
     if (props.streaming) {
