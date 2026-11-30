@@ -88,9 +88,31 @@ const SAFE_DATA_IMAGE_RE =
 /** Allowed HTTP(S) URL pattern. */
 const SAFE_HTTP_URL_RE = /^https?:\/\//i;
 
-/** Measure exact UTF-8 byte length without requiring Node's `Buffer`. */
+/** Measure exact UTF-8 byte length without requiring Node's `Buffer` or a global `TextEncoder`. */
 export function utf8ByteLength(text: string): number {
-  return new TextEncoder().encode(text).byteLength;
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(text).byteLength;
+  }
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
 }
 
 /** Escape text for safe inclusion inside HTML text nodes or double-quoted attributes. */

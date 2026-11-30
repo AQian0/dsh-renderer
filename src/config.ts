@@ -42,6 +42,10 @@ export const Config = z.object({
     .boolean()
     .default(DEFAULT_RENDERER_CONFIG.enableWorkbench)
     .description('Allow opening previews in the right Sidebar workbench (or fullscreen modal fallback).'),
+  complexHtmlToSidebar: z
+    .boolean()
+    .default(DEFAULT_RENDERER_CONFIG.complexHtmlToSidebar)
+    .description('Collapse complex HTML fences into a Document Expand Card in Chat that opens in the right Sidebar.'),
   enableTurnMediaFallback: z
     .boolean()
     .default(DEFAULT_RENDERER_CONFIG.enableTurnMediaFallback)

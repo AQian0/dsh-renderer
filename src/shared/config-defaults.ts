@@ -31,6 +31,8 @@ export interface RendererPluginConfig {
   readonly allowExternalResources: boolean;
   /** Enable opening visual artifacts in the right Sidebar workbench (falls back to a modal). */
   readonly enableWorkbench: boolean;
+  /** Collapse complex HTML fences into a DSH-styled Document Expand Card that opens in the right Sidebar. */
+  readonly complexHtmlToSidebar: boolean;
   /** Enable the non-destructive `turnTail` fallback for raw HTML/SVG and `data:image/*` prose media. */
   readonly enableTurnMediaFallback: boolean;
   /** Convert `data:image/*` strings in tool results into durable DSH image attachments on the Host. */
@@ -50,6 +52,7 @@ export const DEFAULT_RENDERER_CONFIG: RendererPluginConfig = Object.freeze({
   defaultView: 'preview',
   allowExternalResources: false,
   enableWorkbench: true,
+  complexHtmlToSidebar: true,
   enableTurnMediaFallback: true,
   bridgeToolDataImages: false,
   maxContentBytes: 524_288,
@@ -103,6 +106,10 @@ export function normalizeClientConfig(raw: unknown): RendererPluginConfig {
       typeof input['enableWorkbench'] === 'boolean'
         ? input['enableWorkbench']
         : DEFAULT_RENDERER_CONFIG.enableWorkbench,
+    complexHtmlToSidebar:
+      typeof input['complexHtmlToSidebar'] === 'boolean'
+        ? input['complexHtmlToSidebar']
+        : DEFAULT_RENDERER_CONFIG.complexHtmlToSidebar,
     enableTurnMediaFallback:
       typeof input['enableTurnMediaFallback'] === 'boolean'
         ? input['enableTurnMediaFallback']

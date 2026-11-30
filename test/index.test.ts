@@ -55,6 +55,7 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
     defaultView: 'code',
     allowExternalResources: true,
     enableWorkbench: false,
+    complexHtmlToSidebar: false,
     enableTurnMediaFallback: false,
     bridgeToolDataImages: true,
     maxContentBytes: 999_999_999,
@@ -66,6 +67,7 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
   assert.equal(normalized.defaultView, 'code');
   assert.equal(normalized.allowExternalResources, true);
   assert.equal(normalized.enableWorkbench, false);
+  assert.equal(normalized.complexHtmlToSidebar, false);
   assert.equal(normalized.enableTurnMediaFallback, false);
   assert.equal(normalized.bridgeToolDataImages, true);
   assert.equal(normalized.maxContentBytes, 16_777_216);
