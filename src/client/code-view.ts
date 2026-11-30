@@ -14,7 +14,7 @@ import type { ClientEnv } from './types.ts';
 /** Props accepted by the highlighted code viewer. */
 export interface HighlightedCodeViewProps {
   readonly code: string;
-  readonly lang: 'html' | 'svg';
+  readonly lang: string;
   readonly wrapped: boolean;
   readonly maxHeight?: number | undefined;
   readonly fillHeight?: boolean | undefined;

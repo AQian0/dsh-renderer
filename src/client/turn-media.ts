@@ -6,6 +6,7 @@
  * @module dsh-renderer/client/turn-media
  */
 
+import { computeArtifactId } from '../shared/content-complexity.ts';
 import { extractFallbackMedia, type ExtractedMediaItem } from '../shared/media-extractor.ts';
 import { renderIcon } from './icons.ts';
 import type { ChatSnapshotLike, ClientEnv, TurnTailSlotProps } from './types.ts';
@@ -106,7 +107,9 @@ export function createTurnMediaComponent(env: ClientEnv) {
     const handleInspect = (item: ExtractedMediaItem, resolvedUrl: string): void => {
       if (item.kind === 'svg') {
         openArtifact({
+          id: computeArtifactId('svg', item.source, 'svg'),
           kind: 'svg',
+          lang: 'svg',
           title: item.alt,
           code: item.source,
           sessionId: props.sessionId,

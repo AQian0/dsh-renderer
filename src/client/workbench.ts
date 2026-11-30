@@ -3,12 +3,20 @@
  * or inside a fullscreen overlay modal (`shell.overlay`) when the Sidebar service
  * is unavailable or the user explicitly requests Fullscreen.
  *
+ * Supports interactive HTML previews, zoomable SVG previews, and full-height
+ * Shiki-highlighted code/document artifacts.
+ *
  * @module dsh-renderer/client/workbench
  */
 
+import {
+  classifyContentCategory,
+  fileExtensionForFence,
+  formatFenceLanguageLabel,
+} from '../shared/content-complexity.ts';
 import { ARTIFACT_RESOURCE_PREFIX, type ArtifactRecord } from '../shared/sandbox-core.ts';
 import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
-import { renderIcon } from './icons.ts';
+import { renderIcon, type IconName } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
 import type { ClientContext, ClientEnv, ClientSidebarRightTabsService, SidebarRightTabProps } from './types.ts';
@@ -18,6 +26,14 @@ export const WORKBENCH_TAB_ID = '@aqian0/dsh-renderer/workbench';
 
 /** Tab kind claimed by `@aqian0/dsh-renderer` for `dsh-resource://dsh-renderer/artifact/**`. */
 export const WORKBENCH_TAB_KIND = 'dsh-renderer:artifact';
+
+/** Choose the tab/document icon matching an artifact's kind and language. */
+export function iconForArtifact(record: ArtifactRecord | undefined): IconName {
+  if (record === undefined || record.kind === 'html') return 'htmlDoc';
+  if (record.kind === 'svg') return 'svgDoc';
+  const category = classifyContentCategory(record.lang ?? '');
+  return category === 'markdown' ? 'textDoc' : 'codeDoc';
+}
 
 /** Subscribe React components to {@link ArtifactStore} updates. */
 function useArtifactStoreTick(env: ClientEnv): number {
@@ -56,13 +72,16 @@ function createArtifactViewComponent(env: ClientEnv) {
       return h('div', { className: 'dshr-sleeping' }, t('artifactMissing'));
     }
 
+    const record = props.record;
+    const isCodeOnly = record.kind === 'code';
+    const isSvg = record.kind === 'svg';
+    const codeLang = record.lang ?? (isSvg ? 'svg' : 'html');
+    const effectiveView: 'preview' | 'code' = isCodeOnly ? 'code' : view;
+
     const selectView = (next: 'preview' | 'code'): void => {
       if (next === 'code' && !mountedCode) setMountedCode(true);
       setView(next);
     };
-
-    const record = props.record;
-    const isSvg = record.kind === 'svg';
 
     const handleCopy = (): void => {
       void copyTextToClipboard(record.code).then((ok) => {
@@ -76,9 +95,19 @@ function createArtifactViewComponent(env: ClientEnv) {
       });
     };
 
+    const handleDownload = (): void => {
+      const ext = fileExtensionForFence(record.kind, record.lang);
+      const mime = isSvg
+        ? 'image/svg+xml;charset=utf-8'
+        : record.kind === 'html'
+          ? 'text/html;charset=utf-8'
+          : 'text/plain;charset=utf-8';
+      downloadTextFile(`${record.id}.${ext}`, record.code, mime);
+    };
+
     return h(
       'div',
-      { className: 'dshr-workbench' },
+      { className: 'dshr-workbench', 'data-dshr-workbench-kind': record.kind },
       h(
         'div',
         { className: 'dshr-toolbar' },
@@ -86,39 +115,41 @@ function createArtifactViewComponent(env: ClientEnv) {
           'div',
           { className: 'dshr-toolbar-group' },
           h('span', { className: 'dshr-workbench-title', title: record.title }, record.title),
-          h(
-            'div',
-            { className: 'dshr-seg', role: 'tablist' },
-            h(
-              'button',
-              {
-                type: 'button',
-                role: 'tab',
-                className: 'dshr-seg-btn',
-                'data-active': view === 'preview' ? 'true' : 'false',
-                'aria-selected': view === 'preview',
-                onClick: () => selectView('preview'),
-              },
-              t('preview'),
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                role: 'tab',
-                className: 'dshr-seg-btn',
-                'data-active': view === 'code' ? 'true' : 'false',
-                'aria-selected': view === 'code',
-                onClick: () => selectView('code'),
-              },
-              t('code'),
-            ),
-          ),
+          isCodeOnly
+            ? h('span', { className: 'dshr-lang' }, formatFenceLanguageLabel(codeLang))
+            : h(
+                'div',
+                { className: 'dshr-seg', role: 'tablist' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'tab',
+                    className: 'dshr-seg-btn',
+                    'data-active': effectiveView === 'preview' ? 'true' : 'false',
+                    'aria-selected': effectiveView === 'preview',
+                    onClick: () => selectView('preview'),
+                  },
+                  t('preview'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'tab',
+                    className: 'dshr-seg-btn',
+                    'data-active': effectiveView === 'code' ? 'true' : 'false',
+                    'aria-selected': effectiveView === 'code',
+                    onClick: () => selectView('code'),
+                  },
+                  t('code'),
+                ),
+              ),
         ),
         h(
           'div',
           { className: 'dshr-actions' },
-          view === 'code'
+          effectiveView === 'code'
             ? h(
                 'button',
                 {
@@ -150,11 +181,7 @@ function createArtifactViewComponent(env: ClientEnv) {
               className: 'dshr-icon-btn',
               title: t('download'),
               'aria-label': t('download'),
-              onClick: () => {
-                const ext = isSvg ? 'svg' : 'html';
-                const mime = isSvg ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
-                downloadTextFile(`${record.id}.${ext}`, record.code, mime);
-              },
+              onClick: handleDownload,
             },
             renderIcon(React, 'download', 14),
           ),
@@ -176,44 +203,46 @@ function createArtifactViewComponent(env: ClientEnv) {
       h(
         'div',
         { className: 'dshr-workbench-body' },
-        mountedCode
+        isCodeOnly || mountedCode
           ? h(
               'div',
               {
                 style:
-                  view === 'code'
+                  effectiveView === 'code'
                     ? { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }
                     : { display: 'none' },
               },
               h(HighlightedCodeView, {
                 code: record.code,
-                lang: isSvg ? 'svg' : 'html',
+                lang: codeLang,
                 wrapped,
                 fillHeight: true,
               }),
             )
           : null,
-        h(
-          'div',
-          {
-            style:
-              view === 'preview'
-                ? { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }
-                : { display: 'none' },
-          },
-          isSvg
-            ? h(SvgViewer, { key: record.id, code: record.code, maxHeight: 2000, fillHeight: true })
-            : h(HtmlSandbox, {
-                key: record.id,
-                sandboxId: `workbench-${record.id}`,
-                code: record.code,
-                maxHeight: 2000,
-                fillHeight: true,
-                visible: view === 'preview',
-                onRuntimeError: setRuntimeError,
-              }),
-        ),
-        runtimeError !== null && view === 'preview'
+        !isCodeOnly
+          ? h(
+              'div',
+              {
+                style:
+                  effectiveView === 'preview'
+                    ? { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }
+                    : { display: 'none' },
+              },
+              isSvg
+                ? h(SvgViewer, { key: record.id, code: record.code, maxHeight: 2000, fillHeight: true })
+                : h(HtmlSandbox, {
+                    key: record.id,
+                    sandboxId: `workbench-${record.id}`,
+                    code: record.code,
+                    maxHeight: 2000,
+                    fillHeight: true,
+                    visible: effectiveView === 'preview',
+                    onRuntimeError: setRuntimeError,
+                  }),
+            )
+          : null,
+        !isCodeOnly && runtimeError !== null && effectiveView === 'preview'
           ? h('div', { className: 'dshr-error', role: 'alert' }, `${t('runtimeError')}: ${runtimeError}`)
           : null,
       ),
@@ -249,7 +278,7 @@ export function registerWorkbench(ctx: ClientContext, env: ClientEnv): () => voi
       const tab = props.useTabInfo?.()?.tab;
       const address = tab?.navigation?.address ?? tab?.contentId ?? '';
       const record = artifacts.getByAddress(address);
-      const iconName = record?.kind === 'svg' ? 'svgDoc' : 'htmlDoc';
+      const iconName = iconForArtifact(record);
       const label = record?.title ?? tab?.title ?? t('artifactTabTitle');
       return h(
         React.Fragment,

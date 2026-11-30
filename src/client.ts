@@ -10,7 +10,7 @@
 
 import { RENDERER_CONFIG_GLOBAL, normalizeClientConfig } from './shared/config-defaults.ts';
 import { ArtifactStore, SandboxLruPool } from './shared/sandbox-core.ts';
-import { createFenceLayerComponent } from './client/fence-layer.ts';
+import { createComplexOverflowLayerComponent, createFenceLayerComponent } from './client/fence-layer.ts';
 import { DICTIONARIES, EN_DICT, LOCALE_NAMESPACE, type LocaleKey } from './client/locales.ts';
 import { injectRendererStyles } from './client/styles.ts';
 import { createThemeBridge } from './client/theme.ts';
@@ -131,6 +131,7 @@ function createApply(hostRequire: RequireFn) {
       const record = artifacts.put({
         id: input.id,
         kind: input.kind,
+        lang: input.lang,
         title: input.title,
         code: input.code,
         sessionId: input.sessionId,
@@ -163,10 +164,12 @@ function createApply(hostRequire: RequireFn) {
       openArtifact,
     };
 
-    // 5. Register Markdown fence HOC layers (`html`, `svg`).
+    // 5. Register Markdown fence HOC layers (`html`, `svg`) and wildcard complex-content overflow.
+    const handledVisualLangs = new Set<string>();
     if (config.enableFencePreview && config.fenceLanguages.length > 0) {
       const FenceLayer = createFenceLayerComponent(env);
       for (const lang of config.fenceLanguages) {
+        handledVisualLangs.add(lang);
         runOwnedEffect(
           ctx,
           () =>
@@ -183,6 +186,25 @@ function createApply(hostRequire: RequireFn) {
           `dsh-renderer: fence/${lang}`,
         );
       }
+    }
+
+    if (config.complexContentToSidebar) {
+      const ComplexOverflowLayer = createComplexOverflowLayerComponent(env, handledVisualLangs);
+      runOwnedEffect(
+        ctx,
+        () =>
+          ctx.slots?.inject('conversation.chat.markdown.fence', () =>
+            ctx.slots?.register(
+              {
+                name: 'conversation.chat.markdown.fence',
+                id: '@aqian0/dsh-renderer/fence/complex',
+                order: -10,
+              },
+              ComplexOverflowLayer,
+            ),
+          ),
+        'dsh-renderer: fence/complex',
+      );
     }
 
     // 6. Register right-Sidebar Artifact workbench + fullscreen modal fallback.

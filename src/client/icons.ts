@@ -19,7 +19,9 @@ export type IconName =
   | 'check'
   | 'wrap'
   | 'htmlDoc'
-  | 'svgDoc';
+  | 'svgDoc'
+  | 'codeDoc'
+  | 'textDoc';
 
 /** Render a crisp 14x14 outline icon inheriting `currentColor`. */
 export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unknown {
@@ -95,6 +97,23 @@ export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unkn
         h('path', { d: 'M9.3 1.8v3.5h3.5' }),
         h('circle', { cx: 6.4, cy: 10.6, r: 1.4 }),
         h('path', { d: 'M8.3 11.4 9.7 8.4l1.5 3' }),
+      );
+    case 'codeDoc':
+      return h(
+        'svg',
+        svgProps,
+        h('path', { d: 'M4.2 1.8h5.1l3.5 3.5v8.2a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1Z' }),
+        h('path', { d: 'M9.3 1.8v3.5h3.5' }),
+        h('path', { d: 'M6.8 7.8c-.7 0-1 .4-1 1v.5c0 .4-.3.7-.7.7.4 0 .7.3.7.7v.5c0 .6.3 1 1 1' }),
+        h('path', { d: 'M9.2 7.8c.7 0 1 .4 1 1v.5c0 .4.3.7.7.7-.4 0-.7.3-.7.7v.5c0 .6-.3 1-1 1' }),
+      );
+    case 'textDoc':
+      return h(
+        'svg',
+        svgProps,
+        h('path', { d: 'M4.2 1.8h5.1l3.5 3.5v8.2a1 1 0 0 1-1 1H4.2a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1Z' }),
+        h('path', { d: 'M9.3 1.8v3.5h3.5' }),
+        h('path', { d: 'M5.5 8.2h5M5.5 10.4h5M5.5 12.4h3.2' }),
       );
   }
 }

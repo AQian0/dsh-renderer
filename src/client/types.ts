@@ -8,7 +8,7 @@
  */
 
 import type { RendererPluginConfig } from '../shared/config-defaults.ts';
-import type { ArtifactStore, SandboxLruPool } from '../shared/sandbox-core.ts';
+import type { ArtifactKind, ArtifactStore, SandboxLruPool } from '../shared/sandbox-core.ts';
 import type { SandboxThemeTokens } from '../shared/sanitize.ts';
 import type { LocaleKey } from './locales.ts';
 
@@ -136,7 +136,8 @@ export interface ClientEnv {
   readonly artifacts: ArtifactStore;
   readonly openArtifact: (input: {
     readonly id?: string | undefined;
-    readonly kind: 'html' | 'svg';
+    readonly kind: ArtifactKind;
+    readonly lang?: string | undefined;
     readonly title: string;
     readonly code: string;
     readonly sessionId?: string | undefined;

@@ -1,34 +1,136 @@
 /**
- * `conversation.chat.markdown.fence` HOC layer for `html` and `svg`.
+ * `conversation.chat.markdown.fence` HOC layers:
  *
- * Follows DSH's native visual grammar:
- * - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
- * - When an HTML fence is complex (full webpage, interactive app, heavy layout/scripts)
- *   and `complexHtmlToSidebar` is enabled, renders a compact DSH-native Document Expand
- *   Card (matching DSH Plan/Deliverable cards and Antigravity artifact cards) that opens
- *   the artifact in the right Sidebar workbench on click.
- * - Simple HTML snippets and SVG fences render inline inside a single-header DSH card
- *   with segmented Preview/Code switch, Shiki highlighting, and Workbench/Fullscreen/Download.
+ * 1. `createFenceLayerComponent` (keyed `html` / `svg`):
+ *    - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
+ *    - When the HTML or SVG fence is complex and `complexContentToSidebar` is enabled,
+ *      renders a compact DSH-native Document Expand Card that opens in the right Sidebar.
+ *    - Otherwise renders inline inside a single-header DSH preview card.
+ *
+ * 2. `createComplexOverflowLayerComponent` (wildcard layer for all other languages):
+ *    - Passes streaming, handled visual languages, and ordinary/short code blocks through
+ *      untouched (`props.children`).
+ *    - Collapses overly complex or long code, Markdown, structured-data, and diff fences
+ *      into the same DSH-native Document Expand Card that opens in the right Sidebar.
  *
  * @module dsh-renderer/client/fence-layer
  */
 
 import {
-  analyzeHtmlComplexity,
+  analyzeFenceComplexity,
   computeArtifactId,
-  deriveHtmlDocumentTitle,
+  deriveFenceDocumentTitle,
   formatByteSize,
-} from '../shared/html-complexity.ts';
+  formatFenceLanguageLabel,
+  type ContentCategory,
+  type ContentComplexityAnalysis,
+} from '../shared/content-complexity.ts';
+import type { ArtifactKind } from '../shared/sandbox-core.ts';
 import { utf8ByteLength } from '../shared/sanitize.ts';
 import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
-import { renderIcon } from './icons.ts';
+import { renderIcon, type IconName } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
 import type { ClientEnv, FenceSlotProps } from './types.ts';
 
 let fenceInstanceSeq = 0;
 
-/** Create the HOC component registered into `conversation.chat.markdown.fence`. */
+/** Choose the localized document-type label shown in the Document Expand Card metadata row. */
+function documentTypeLabel(env: ClientEnv, category: ContentCategory, lang: string): string {
+  if (category === 'html') return env.t('htmlDocument');
+  if (category === 'svg') return env.t('svgDocument');
+  if (category === 'markdown') return env.t('markdownDocument');
+  return formatFenceLanguageLabel(lang);
+}
+
+/** Choose the fallback title when neither fence metadata nor source content provides one. */
+function fallbackDocumentTitle(env: ClientEnv, category: ContentCategory, lang: string): string {
+  if (category === 'html') return env.t('htmlDocument');
+  if (category === 'svg') return env.t('svgDocument');
+  if (category === 'markdown') return env.t('markdownDocument');
+  return env.t('codeDocument', { lang: formatFenceLanguageLabel(lang) });
+}
+
+/** Choose the 20x20 document sheet icon for a Document Expand Card category. */
+function iconForCategory(category: ContentCategory): IconName {
+  if (category === 'html') return 'htmlDoc';
+  if (category === 'svg') return 'svgDoc';
+  if (category === 'markdown') return 'textDoc';
+  return 'codeDoc';
+}
+
+/** Shared DSH-native Document Expand Card rendered in Chat for complex content. */
+function renderDocumentExpandCard(
+  env: ClientEnv,
+  options: {
+    readonly category: ContentCategory;
+    readonly lang: string;
+    readonly title: string;
+    readonly analysis: ContentComplexityAnalysis;
+    readonly copied: boolean;
+    readonly onCopy: () => void;
+    readonly onOpen: () => void;
+  },
+): unknown {
+  const { React, t } = env;
+  const h = React.createElement;
+  const typeLabel = documentTypeLabel(env, options.category, options.lang);
+  const metaSummary = t('docMeta', {
+    type: typeLabel,
+    lines: options.analysis.metrics.lines,
+    size: formatByteSize(options.analysis.metrics.bytes),
+  });
+
+  return h(
+    'div',
+    {
+      className: 'dshr-doc-card',
+      'data-dshr-document-card': options.category,
+      'data-dshr-lang': options.lang,
+    },
+    h('button', {
+      type: 'button',
+      className: 'dshr-doc-hit',
+      title: t('openDocumentNamed', { title: options.title }),
+      'aria-label': t('openDocumentNamed', { title: options.title }),
+      onClick: options.onOpen,
+    }),
+    h(
+      'span',
+      { className: 'dshr-doc-icon', 'aria-hidden': true },
+      renderIcon(React, iconForCategory(options.category), 20),
+    ),
+    h(
+      'div',
+      { className: 'dshr-doc-details' },
+      h('span', { className: 'dshr-doc-title' }, options.title),
+      h('span', { className: 'dshr-doc-meta' }, metaSummary),
+    ),
+    h(
+      'div',
+      { className: 'dshr-doc-actions' },
+      h(
+        'button',
+        {
+          type: 'button',
+          className: 'dshr-icon-btn',
+          title: options.copied ? t('copied') : t('copy'),
+          'aria-label': options.copied ? t('copied') : t('copy'),
+          onClick: options.onCopy,
+        },
+        renderIcon(React, options.copied ? 'check' : 'copy', 14),
+      ),
+      h(
+        'span',
+        { className: 'dshr-doc-open', 'aria-hidden': true },
+        renderIcon(React, 'sidebar', 14),
+        h('span', null, t('openDocument')),
+      ),
+    ),
+  );
+}
+
+/** Create the HOC component registered into `conversation.chat.markdown.fence` for `html` and `svg`. */
 export function createFenceLayerComponent(env: ClientEnv) {
   const { React, config, t, artifacts, openArtifact } = env;
   const h = React.createElement;
@@ -52,22 +154,27 @@ export function createFenceLayerComponent(env: ClientEnv) {
     }
 
     const complexity = React.useMemo(
-      () => (!isSvg && !props.streaming ? analyzeHtmlComplexity(props.code, props.meta) : null),
-      [isSvg, props.streaming, props.code, props.meta],
+      () => (!props.streaming ? analyzeFenceComplexity(kind, props.code, props.meta) : null),
+      [kind, props.streaming, props.code, props.meta],
     );
-    const useDocumentCard = !isSvg && !props.streaming && config.complexHtmlToSidebar && complexity?.isComplex === true;
+    const useDocumentCard = !props.streaming && config.complexContentToSidebar && complexity?.isComplex === true;
 
     const artifactId = React.useMemo(
-      () => (props.streaming ? '' : computeArtifactId(kind, props.code)),
+      () => (props.streaming ? '' : computeArtifactId(kind, props.code, kind)),
       [props.streaming, kind, props.code],
     );
     const title = React.useMemo(
       () =>
-        deriveHtmlDocumentTitle(props.code, props.meta, useDocumentCard ? t('htmlDocument') : isSvg ? 'svg' : 'html'),
-      [props.code, props.meta, useDocumentCard, isSvg],
+        deriveFenceDocumentTitle(
+          kind,
+          props.code,
+          props.meta,
+          useDocumentCard ? fallbackDocumentTitle(env, kind, kind) : kind,
+        ),
+      [kind, props.code, props.meta, useDocumentCard],
     );
 
-    // Pre-hydrate settled complex HTML documents into ArtifactStore so restored right-Sidebar
+    // Pre-hydrate settled complex artifacts into ArtifactStore so restored right-Sidebar
     // tabs reconnect automatically after a page reload.
     React.useEffect(() => {
       if (!useDocumentCard || artifactId.length === 0) return;
@@ -77,6 +184,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
       artifacts.put({
         id: artifactId,
         kind,
+        lang: kind,
         title,
         code: props.code,
         sessionId: props.sessionId,
@@ -132,6 +240,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
       openArtifact({
         id: artifactId,
         kind,
+        lang: kind,
         title,
         code: props.code,
         sessionId: props.sessionId,
@@ -139,51 +248,17 @@ export function createFenceLayerComponent(env: ClientEnv) {
       });
     };
 
-    // Complex HTML renders as a compact DSH-native Document Expand Card in the Chat stream.
+    // Complex HTML or SVG renders as a compact DSH-native Document Expand Card in the Chat stream.
     if (useDocumentCard && complexity !== null) {
-      const metaSummary = t('docMeta', {
-        lines: complexity.metrics.lines,
-        size: formatByteSize(complexity.metrics.bytes),
+      return renderDocumentExpandCard(env, {
+        category: complexity.category,
+        lang: kind,
+        title,
+        analysis: complexity,
+        copied,
+        onCopy: handleCopy,
+        onOpen: () => handleOpen('sidebar'),
       });
-      return h(
-        'div',
-        { className: 'dshr-doc-card', 'data-dshr-document-card': 'html' },
-        h('button', {
-          type: 'button',
-          className: 'dshr-doc-hit',
-          title: t('openDocumentNamed', { title }),
-          'aria-label': t('openDocumentNamed', { title }),
-          onClick: () => handleOpen('sidebar'),
-        }),
-        h('span', { className: 'dshr-doc-icon', 'aria-hidden': true }, renderIcon(React, 'htmlDoc', 20)),
-        h(
-          'div',
-          { className: 'dshr-doc-details' },
-          h('span', { className: 'dshr-doc-title' }, title),
-          h('span', { className: 'dshr-doc-meta' }, metaSummary),
-        ),
-        h(
-          'div',
-          { className: 'dshr-doc-actions' },
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'dshr-icon-btn',
-              title: copied ? t('copied') : t('copy'),
-              'aria-label': copied ? t('copied') : t('copy'),
-              onClick: handleCopy,
-            },
-            renderIcon(React, copied ? 'check' : 'copy', 14),
-          ),
-          h(
-            'span',
-            { className: 'dshr-doc-open', 'aria-hidden': true },
-            renderIcon(React, 'sidebar', 14),
-            h('span', null, t('openDocument')),
-          ),
-        ),
-      );
     }
 
     return h(
@@ -331,5 +406,110 @@ export function createFenceLayerComponent(env: ClientEnv) {
           : null,
       ),
     );
+  };
+}
+
+/**
+ * Create the wildcard HOC component registered into `conversation.chat.markdown.fence`
+ * to offload overly complex non-visual fences (code, Markdown, JSON/YAML, large diffs)
+ * into a DSH-styled Document Expand Card that opens in the right Sidebar.
+ */
+export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisualLangs: ReadonlySet<string>) {
+  const { React, config, artifacts, openArtifact } = env;
+
+  return function ComplexFenceOverflowLayer(props: FenceSlotProps): unknown {
+    const normalizedLang = (props.lang ?? '').trim().toLowerCase();
+    const skipForVisualLayer = handledVisualLangs.has(normalizedLang);
+    const [copied, setCopied] = React.useState<boolean>(false);
+    const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const complexity = React.useMemo(
+      () =>
+        !skipForVisualLayer && !props.streaming && config.complexContentToSidebar
+          ? analyzeFenceComplexity(normalizedLang, props.code, props.meta)
+          : null,
+      [skipForVisualLayer, props.streaming, normalizedLang, props.code, props.meta],
+    );
+
+    const artifactKind: ArtifactKind = normalizedLang === 'html' ? 'html' : normalizedLang === 'svg' ? 'svg' : 'code';
+
+    const shouldCollapse =
+      complexity !== null && complexity.isComplex && utf8ByteLength(props.code) <= config.maxContentBytes;
+
+    const artifactId = React.useMemo(
+      () => (shouldCollapse ? computeArtifactId(artifactKind, props.code, normalizedLang) : ''),
+      [shouldCollapse, artifactKind, props.code, normalizedLang],
+    );
+
+    const title = React.useMemo(
+      () =>
+        shouldCollapse && complexity !== null
+          ? deriveFenceDocumentTitle(
+              normalizedLang,
+              props.code,
+              props.meta,
+              fallbackDocumentTitle(env, complexity.category, normalizedLang),
+            )
+          : '',
+      [shouldCollapse, complexity, normalizedLang, props.code, props.meta],
+    );
+
+    React.useEffect(() => {
+      if (!shouldCollapse || artifactId.length === 0) return;
+      const existing = artifacts.get(artifactId);
+      if (existing !== undefined && existing.code === props.code && existing.title === title) return;
+      artifacts.put({
+        id: artifactId,
+        kind: artifactKind,
+        lang: normalizedLang,
+        title,
+        code: props.code,
+        sessionId: props.sessionId,
+      });
+    }, [shouldCollapse, artifactId, artifactKind, normalizedLang, title, props.code, props.sessionId]);
+
+    React.useEffect(() => {
+      return () => {
+        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      };
+    }, []);
+
+    if (skipForVisualLayer || props.streaming || !shouldCollapse || complexity === null) {
+      return props.children ?? null;
+    }
+
+    const handleCopy = (): void => {
+      void copyTextToClipboard(props.code).then((ok) => {
+        if (!ok) return;
+        setCopied(true);
+        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1200);
+      });
+    };
+
+    const handleOpen = (): void => {
+      openArtifact({
+        id: artifactId,
+        kind: artifactKind,
+        lang: normalizedLang,
+        title,
+        code: props.code,
+        sessionId: props.sessionId,
+        destination: 'sidebar',
+      });
+    };
+
+    return renderDocumentExpandCard(env, {
+      category: complexity.category,
+      lang: normalizedLang || 'text',
+      title,
+      analysis: complexity,
+      copied,
+      onCopy: handleCopy,
+      onOpen: handleOpen,
+    });
   };
 }

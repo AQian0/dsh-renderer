@@ -16,8 +16,18 @@ import {
   type ThemedToken,
 } from '@shikijs/core';
 import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
+import langBash from '@shikijs/langs/bash';
+import langDiff from '@shikijs/langs/diff';
+import langGo from '@shikijs/langs/go';
 import langHtml from '@shikijs/langs/html';
+import langJson from '@shikijs/langs/json';
+import langMarkdown from '@shikijs/langs/markdown';
+import langPython from '@shikijs/langs/python';
+import langRust from '@shikijs/langs/rust';
+import langSql from '@shikijs/langs/sql';
+import langTypescript from '@shikijs/langs/typescript';
 import langXml from '@shikijs/langs/xml';
+import langYaml from '@shikijs/langs/yaml';
 
 /** One rendered token span with inline CSS style mapped to `--shiki-*` variables. */
 export interface ShikiTokenSpan {
@@ -27,6 +37,50 @@ export interface ShikiTokenSpan {
 
 const MAX_HIGHLIGHT_CHARS = 120_000;
 const MAX_LINE_LENGTH = 2000;
+
+const SHIKI_LANG_ALIASES: Readonly<Record<string, string>> = {
+  html: 'html',
+  htm: 'html',
+  svg: 'xml',
+  xml: 'xml',
+  xhtml: 'xml',
+  xsl: 'xml',
+  css: 'css',
+  scss: 'css',
+  less: 'css',
+  js: 'javascript',
+  javascript: 'javascript',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  ts: 'typescript',
+  typescript: 'typescript',
+  tsx: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
+  json: 'json',
+  jsonc: 'json',
+  json5: 'json',
+  yaml: 'yaml',
+  yml: 'yaml',
+  md: 'markdown',
+  markdown: 'markdown',
+  mdx: 'markdown',
+  py: 'python',
+  python: 'python',
+  sh: 'shellscript',
+  bash: 'shellscript',
+  zsh: 'shellscript',
+  shell: 'shellscript',
+  shellscript: 'shellscript',
+  sql: 'sql',
+  go: 'go',
+  golang: 'go',
+  rs: 'rust',
+  rust: 'rust',
+  diff: 'diff',
+  patch: 'diff',
+};
 
 let cachedHighlighter: HighlighterCore | null = null;
 
@@ -39,7 +93,20 @@ function getHighlighter(): HighlighterCore {
     });
     cachedHighlighter = createHighlighterCoreSync({
       themes: [theme],
-      langs: [langHtml, langXml],
+      langs: [
+        langHtml,
+        langXml,
+        langTypescript,
+        langJson,
+        langYaml,
+        langMarkdown,
+        langPython,
+        langBash,
+        langSql,
+        langGo,
+        langRust,
+        langDiff,
+      ],
       engine: createJavaScriptRegexEngine({ forgiving: true }),
     });
   }
@@ -62,19 +129,24 @@ function tokenStyle(token: ThemedToken): Readonly<Record<string, string>> | unde
   return Object.keys(style).length > 0 ? style : undefined;
 }
 
+/** Resolve an arbitrary Markdown fence language tag to a bundled Shiki grammar name, if supported. */
+export function resolveShikiLanguage(lang: string): string | undefined {
+  return SHIKI_LANG_ALIASES[lang.trim().toLowerCase()];
+}
+
 /**
- * Tokenize HTML or SVG source into per-line Shiki spans using DSH's `--shiki-*` variables.
+ * Tokenize source text into per-line Shiki spans using DSH's `--shiki-*` variables.
  *
- * Maps `svg` to Shiki's `xml` grammar and `html` to Shiki's `html` grammar (which
- * includes embedded `css` and `javascript` grammars).
+ * Falls back cleanly to plain monospace lines when a language has no bundled grammar
+ * or when content exceeds the synchronous highlight length cap.
  */
-export function highlightCode(source: string, lang: 'html' | 'svg'): readonly (readonly ShikiTokenSpan[])[] {
+export function highlightCode(source: string, lang: string): readonly (readonly ShikiTokenSpan[])[] {
   if (source.length === 0) return [];
-  if (source.length > MAX_HIGHLIGHT_CHARS) {
+  const shikiLang = resolveShikiLanguage(lang);
+  if (shikiLang === undefined || source.length > MAX_HIGHLIGHT_CHARS) {
     return source.split('\n').map((line) => [{ text: line }]);
   }
 
-  const shikiLang = lang === 'svg' ? 'xml' : 'html';
   try {
     const lines = getHighlighter().codeToTokensBase(source, {
       lang: shikiLang,

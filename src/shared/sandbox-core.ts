@@ -120,11 +120,15 @@ export class SandboxLruPool {
   }
 }
 
+/** Presentation kind of an artifact opened inside the right Sidebar workbench or fullscreen modal. */
+export type ArtifactKind = 'html' | 'svg' | 'code';
+
 /** Stored artifact payload opened inside the right Sidebar workbench or fullscreen modal. */
 export interface ArtifactRecord {
   readonly id: string;
   readonly address: string;
-  readonly kind: 'html' | 'svg';
+  readonly kind: ArtifactKind;
+  readonly lang?: string | undefined;
   readonly title: string;
   readonly code: string;
   readonly sessionId?: string | undefined;
@@ -168,7 +172,8 @@ export class ArtifactStore {
   /** Insert or update an artifact, returning the stored record. */
   put(input: {
     readonly id?: string | undefined;
-    readonly kind: 'html' | 'svg';
+    readonly kind: ArtifactKind;
+    readonly lang?: string | undefined;
     readonly title: string;
     readonly code: string;
     readonly sessionId?: string | undefined;
@@ -178,6 +183,7 @@ export class ArtifactStore {
       id,
       address: artifactAddressFor(id),
       kind: input.kind,
+      lang: input.lang,
       title: input.title,
       code: input.code,
       sessionId: input.sessionId,
