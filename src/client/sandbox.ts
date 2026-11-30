@@ -26,6 +26,7 @@ export interface HtmlSandboxProps {
   readonly interactive: boolean;
   readonly maxHeight: number;
   readonly fillHeight?: boolean | undefined;
+  readonly visible?: boolean | undefined;
   readonly onRuntimeError?: ((message: string | null) => void) | undefined;
 }
 
@@ -118,6 +119,8 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
     }
     const interactiveTokenRef = React.useRef<string>(mintSecret('dshr-i-'));
     const initialThemeRef = React.useRef(themeSnap);
+    const visibleRef = React.useRef(props.visible !== false);
+    visibleRef.current = props.visible !== false;
 
     // Reset sleep state when switching back to static mode.
     React.useEffect(() => {
@@ -135,6 +138,7 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       if (staticToken === undefined || typeof window === 'undefined') return;
 
       const handleStaticMessage = (event: MessageEvent): void => {
+        if (!visibleRef.current) return;
         const frameWindow = staticIframeRef.current?.contentWindow;
         if (frameWindow !== null && frameWindow !== undefined && event.source !== frameWindow) {
           return;
@@ -188,7 +192,7 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
         const parsed = parseSandboxMessage(event.data, token, MIN_FRAME_HEIGHT, props.maxHeight);
         if (parsed === null) return;
         if (parsed.type === 'resize') {
-          setFrameHeight(parsed.height);
+          if (visibleRef.current) setFrameHeight(parsed.height);
         } else {
           props.onRuntimeError?.(parsed.message);
         }

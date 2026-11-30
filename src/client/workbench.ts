@@ -38,11 +38,17 @@ function createArtifactViewComponent(env: ClientEnv) {
     readonly onClose?: (() => void) | undefined;
   }): unknown {
     const [view, setView] = React.useState<'preview' | 'code'>('preview');
+    const [mountedCode, setMountedCode] = React.useState(false);
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
 
     if (props.record === undefined) {
       return h('div', { className: 'dshr-sleeping' }, t('artifactMissing'));
     }
+
+    const selectView = (next: 'preview' | 'code'): void => {
+      if (next === 'code' && !mountedCode) setMountedCode(true);
+      setView(next);
+    };
 
     const record = props.record;
     const isSvg = record.kind === 'svg';
@@ -69,7 +75,7 @@ function createArtifactViewComponent(env: ClientEnv) {
                 className: 'dshr-seg-btn',
                 'data-active': view === 'preview' ? 'true' : 'false',
                 'aria-selected': view === 'preview',
-                onClick: () => setView('preview'),
+                onClick: () => selectView('preview'),
               },
               t('preview'),
             ),
@@ -81,7 +87,7 @@ function createArtifactViewComponent(env: ClientEnv) {
                 className: 'dshr-seg-btn',
                 'data-active': view === 'code' ? 'true' : 'false',
                 'aria-selected': view === 'code',
-                onClick: () => setView('code'),
+                onClick: () => selectView('code'),
               },
               t('code'),
             ),
@@ -148,9 +154,25 @@ function createArtifactViewComponent(env: ClientEnv) {
       h(
         'div',
         { className: 'dshr-workbench-body' },
-        view === 'code'
-          ? h('pre', { className: 'dshr-workbench-code' }, record.code)
-          : isSvg
+        mountedCode
+          ? h(
+              'pre',
+              {
+                className: 'dshr-workbench-code',
+                style: view === 'code' ? undefined : { display: 'none' },
+              },
+              record.code,
+            )
+          : null,
+        h(
+          'div',
+          {
+            style:
+              view === 'preview'
+                ? { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }
+                : { display: 'none' },
+          },
+          isSvg
             ? h(SvgViewer, { code: record.code, maxHeight: 2000, fillHeight: true })
             : h(HtmlSandbox, {
                 sandboxId: `workbench-${record.id}`,
@@ -158,8 +180,10 @@ function createArtifactViewComponent(env: ClientEnv) {
                 interactive: record.interactive,
                 maxHeight: 2000,
                 fillHeight: true,
+                visible: view === 'preview',
                 onRuntimeError: setRuntimeError,
               }),
+        ),
         runtimeError !== null && view === 'preview'
           ? h('div', { className: 'dshr-error', role: 'alert' }, `${t('runtimeError')}: ${runtimeError}`)
           : null,

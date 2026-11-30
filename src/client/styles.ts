@@ -36,11 +36,11 @@ export const RENDERER_STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 40px;
-  padding: 6px 10px 6px 16px;
+  height: 40px;
+  padding: 0 10px 0 16px;
   background: var(--dsw-alias-markdown-code-block-banner, var(--dsw-alias-markdown-code-block, #f9fafb));
   border-bottom: 0.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.04));
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .dshr-toolbar-group {
@@ -110,7 +110,7 @@ export const RENDERER_STYLES = `
   font-family: inherit;
   font-size: 12px;
   line-height: 18px;
-  font-weight: 400;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
@@ -122,7 +122,6 @@ export const RENDERER_STYLES = `
 .dshr-seg-btn[data-active="true"] {
   background: var(--dsw-alias-markdown-code-segment-selected, #ffffff);
   color: var(--dsw-alias-label-primary, inherit);
-  font-weight: 500;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 

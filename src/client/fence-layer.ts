@@ -42,12 +42,20 @@ export function createFenceLayerComponent(env: ClientEnv) {
   return function VisualFenceLayer(props: FenceSlotProps): unknown {
     const isSvg = props.lang === 'svg';
     const [view, setView] = React.useState<'preview' | 'code'>(config.defaultView);
+    const [mountedPreview, setMountedPreview] = React.useState<boolean>(config.defaultView === 'preview');
+    const [mountedCode, setMountedCode] = React.useState<boolean>(config.defaultView === 'code');
     const [interactive, setInteractive] = React.useState<boolean>(!isSvg && config.htmlInteractiveMode === 'auto');
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
     const instanceIdRef = React.useRef<string | null>(null);
     if (instanceIdRef.current === null) {
       instanceIdRef.current = `fence-${++fenceInstanceSeq}`;
     }
+
+    const selectView = (next: 'preview' | 'code'): void => {
+      if (next === 'preview' && !mountedPreview) setMountedPreview(true);
+      if (next === 'code' && !mountedCode) setMountedCode(true);
+      setView(next);
+    };
 
     // Never mount sandboxes while the assistant is still streaming tokens.
     if (props.streaming) {
@@ -106,7 +114,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
                 className: 'dshr-seg-btn',
                 'data-active': view === 'preview' ? 'true' : 'false',
                 'aria-selected': view === 'preview',
-                onClick: () => setView('preview'),
+                onClick: () => selectView('preview'),
               },
               t('preview'),
             ),
@@ -118,7 +126,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
                 className: 'dshr-seg-btn',
                 'data-active': view === 'code' ? 'true' : 'false',
                 'aria-selected': view === 'code',
-                onClick: () => setView('code'),
+                onClick: () => selectView('code'),
               },
               t('code'),
             ),
@@ -192,20 +200,35 @@ export function createFenceLayerComponent(env: ClientEnv) {
       h(
         'div',
         { className: 'dshr-body' },
-        view === 'code'
-          ? h('div', { className: 'dshr-code-wrap' }, props.children)
-          : isSvg
-            ? h(SvgViewer, {
-                code: props.code,
-                maxHeight: config.inlineMaxHeight,
-              })
-            : h(HtmlSandbox, {
-                sandboxId: instanceIdRef.current,
-                code: props.code,
-                interactive,
-                maxHeight: config.inlineMaxHeight,
-                onRuntimeError: setRuntimeError,
-              }),
+        mountedCode
+          ? h(
+              'div',
+              {
+                className: 'dshr-code-wrap',
+                style: view === 'code' ? undefined : { display: 'none' },
+              },
+              props.children,
+            )
+          : null,
+        mountedPreview
+          ? h(
+              'div',
+              { style: view === 'preview' ? undefined : { display: 'none' } },
+              isSvg
+                ? h(SvgViewer, {
+                    code: props.code,
+                    maxHeight: config.inlineMaxHeight,
+                  })
+                : h(HtmlSandbox, {
+                    sandboxId: instanceIdRef.current,
+                    code: props.code,
+                    interactive,
+                    maxHeight: config.inlineMaxHeight,
+                    visible: view === 'preview',
+                    onRuntimeError: setRuntimeError,
+                  }),
+            )
+          : null,
         runtimeError !== null && view === 'preview'
           ? h('div', { className: 'dshr-error', role: 'alert' }, `${t('runtimeError')}: ${runtimeError}`)
           : null,
