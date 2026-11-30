@@ -98,6 +98,22 @@ test('buildStaticHtmlDocument prepends strict script-free CSP and theme variable
   assert.doesNotMatch(doc, /alert\(1\)/);
 });
 
+test('buildStaticHtmlDocument with staticBridge locks scripts to nonce-only bridge and strips author scripts/nonces', () => {
+  const doc = buildStaticHtmlDocument(
+    '<div nonce="spoof">Hi</div><script nonce="spoof">alert(1)</script><img src="data:image/png;base64,AA" onerror="alert(2)">',
+    {
+      allowExternalResources: false,
+      staticBridge: { token: 'tok-static', nonce: 'nonce-abc123' },
+    },
+  );
+  assert.match(doc, /script-src &#39;nonce-nonce-abc123&#39;/);
+  assert.match(doc, /<script nonce="nonce-abc123" data-dsh-renderer-bridge>/);
+  assert.doesNotMatch(doc, /alert\(1\)/);
+  assert.doesNotMatch(doc, /alert\(2\)/);
+  assert.doesNotMatch(doc, /nonce="spoof"/);
+  assert.match(doc, /<div>Hi<\/div>/);
+});
+
 test('buildInteractiveHtmlDocument enforces CSP, strips base/refresh, and embeds token bridge', () => {
   const doc = buildInteractiveHtmlDocument(
     '<html><head><base href="https://evil.example"><meta http-equiv="refresh" content="0;url=/x"></head><body><button>Click</button><script>console.log(1)</script></body></html>',

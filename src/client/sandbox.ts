@@ -1,7 +1,9 @@
 /**
  * Dual-mode HTML sandbox iframe component (`static` vs `interactive`).
  *
- * - Static mode: `srcDoc` + `sandbox=""` + strict CSP (`script-src 'none'`).
+ * - Static mode: `srcDoc` + `sanitizeStaticHtml` + `script-src 'nonce-<random>'`
+ *   so ONLY our host-owned height/theme bridge runs while every author script,
+ *   event handler, and `eval` stays stripped and CSP-blocked.
  * - Interactive mode: `Blob URL` + `sandbox="allow-scripts"` (opaque origin,
  *   NEVER `allow-same-origin`), managed by {@link SandboxLruPool}, with
  *   token-verified `postMessage` height/error/theme bridging.
@@ -27,25 +29,32 @@ export interface HtmlSandboxProps {
   readonly onRuntimeError?: ((message: string | null) => void) | undefined;
 }
 
-const MIN_FRAME_HEIGHT = 72;
+const MIN_FRAME_HEIGHT = 36;
 
-/** Generate a per-instance opaque token for postMessage verification. */
-function mintToken(): string {
-  const random = Math.random().toString(36).slice(2);
-  return `dshr-${Date.now().toString(36)}-${random}`;
+/** Generate an opaque random hex string using Web Crypto when available. */
+function mintSecret(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    let hex = '';
+    for (const byte of bytes) {
+      hex += byte.toString(16).padStart(2, '0');
+    }
+    return `${prefix}${hex}`;
+  }
+  return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 }
 
 /**
- * Estimate a comfortable initial iframe height before interactive resize arrives
- * (and for script-free static previews), avoiding excessive empty whitespace on
- * compact HTML snippets.
+ * Estimate a comfortable initial iframe height before the first `resize`
+ * message arrives, keeping the initial paint close to actual content height.
  */
 function estimateInitialHtmlHeight(code: string, maxHeight: number): number {
   const explicitCanvas = /<(?:canvas|svg)\b[^>]*\bheight\s*=\s*["']?(\d{2,4})/i.exec(code);
   if (explicitCanvas?.[1] !== undefined) {
     const parsed = Number.parseInt(explicitCanvas[1], 10);
     if (Number.isFinite(parsed) && parsed > 0) {
-      return Math.min(maxHeight, Math.max(120, parsed + 40));
+      return Math.min(maxHeight, Math.max(64, parsed + 32));
     }
   }
   const hasRichLayout = /<(?:table|canvas|form|section|article|main|nav)\b|grid-template|display\s*:\s*grid/i.test(
@@ -53,9 +62,9 @@ function estimateInitialHtmlHeight(code: string, maxHeight: number): number {
   );
   const bodyLines = code.split('\n').length;
   if (!hasRichLayout && bodyLines <= 32) {
-    return Math.min(maxHeight, 128);
+    return Math.min(maxHeight, 80);
   }
-  return Math.min(maxHeight, hasRichLayout ? 320 : 220);
+  return Math.min(maxHeight, hasRichLayout ? 280 : 180);
 }
 
 /** Trigger a client-side file download for one HTML or SVG artifact. */
@@ -100,10 +109,17 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
     );
     const [blobUrl, setBlobUrl] = React.useState<string | null>(null);
     const [interactiveLoaded, setInteractiveLoaded] = React.useState(false);
-    const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
-    const tokenRef = React.useRef<string>(mintToken());
 
-    // Reset sleep state when switching back to static mode or when content changes.
+    const staticIframeRef = React.useRef<HTMLIFrameElement | null>(null);
+    const interactiveIframeRef = React.useRef<HTMLIFrameElement | null>(null);
+    const staticBridgeRef = React.useRef<{ readonly token: string; readonly nonce: string } | null>(null);
+    if (staticBridgeRef.current === null) {
+      staticBridgeRef.current = { token: mintSecret('dshr-s-'), nonce: mintSecret('n') };
+    }
+    const interactiveTokenRef = React.useRef<string>(mintSecret('dshr-i-'));
+    const initialThemeRef = React.useRef(themeSnap);
+
+    // Reset sleep state when switching back to static mode.
     React.useEffect(() => {
       if (!props.interactive) {
         setSleeping(false);
@@ -111,6 +127,29 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
         sandboxPool.release(props.sandboxId);
       }
     }, [props.interactive, props.sandboxId]);
+
+    // Listen for height measurement messages from the static preview iframe.
+    React.useEffect(() => {
+      if (props.interactive && interactiveLoaded) return;
+      const staticToken = staticBridgeRef.current?.token;
+      if (staticToken === undefined || typeof window === 'undefined') return;
+
+      const handleStaticMessage = (event: MessageEvent): void => {
+        const frameWindow = staticIframeRef.current?.contentWindow;
+        if (frameWindow !== null && frameWindow !== undefined && event.source !== frameWindow) {
+          return;
+        }
+        const parsed = parseSandboxMessage(event.data, staticToken, MIN_FRAME_HEIGHT, props.maxHeight);
+        if (parsed !== null && parsed.type === 'resize') {
+          setFrameHeight(parsed.height);
+        }
+      };
+
+      window.addEventListener('message', handleStaticMessage);
+      return () => {
+        window.removeEventListener('message', handleStaticMessage);
+      };
+    }, [props.interactive, interactiveLoaded, props.maxHeight]);
 
     // Manage interactive Blob URL lifetime, LRU pool registration, and postMessage listener.
     React.useEffect(() => {
@@ -120,8 +159,8 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
         return;
       }
 
-      const token = mintToken();
-      tokenRef.current = token;
+      const token = mintSecret('dshr-i-');
+      interactiveTokenRef.current = token;
       setInteractiveLoaded(false);
       props.onRuntimeError?.(null);
 
@@ -142,7 +181,7 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       }
 
       const handleMessage = (event: MessageEvent): void => {
-        const frameWindow = iframeRef.current?.contentWindow;
+        const frameWindow = interactiveIframeRef.current?.contentWindow;
         if (frameWindow !== null && frameWindow !== undefined && event.source !== frameWindow) {
           return;
         }
@@ -170,28 +209,36 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       };
     }, [props.interactive, props.code, props.sandboxId, props.maxHeight, sleeping, wakeNonce]);
 
-    // Push live theme updates into already-mounted interactive sandboxes without reloading them.
+    // Push live theme updates into mounted static or interactive iframes without reloading them.
     React.useEffect(() => {
-      if (!props.interactive || sleeping) return;
       try {
-        iframeRef.current?.contentWindow?.postMessage(
-          { token: tokenRef.current, type: 'dsh-renderer:theme', theme: themeSnap },
-          '*',
-        );
+        if (!props.interactive || !interactiveLoaded) {
+          staticIframeRef.current?.contentWindow?.postMessage(
+            { token: staticBridgeRef.current?.token, type: 'dsh-renderer:theme', theme: themeSnap },
+            '*',
+          );
+        }
+        if (props.interactive && !sleeping) {
+          interactiveIframeRef.current?.contentWindow?.postMessage(
+            { token: interactiveTokenRef.current, type: 'dsh-renderer:theme', theme: themeSnap },
+            '*',
+          );
+        }
       } catch {
         // Ignore postMessage failures during iframe teardown.
       }
-    }, [props.interactive, sleeping, themeSnap]);
+    }, [props.interactive, interactiveLoaded, sleeping, themeSnap]);
 
     // Keep the static document ready while static or while interactive is still loading (double-buffer).
     const needStaticUnderlay = !props.interactive || !interactiveLoaded;
     const staticDoc = React.useMemo(() => {
-      if (!needStaticUnderlay) return '';
+      if (!needStaticUnderlay || staticBridgeRef.current === null) return '';
       return buildStaticHtmlDocument(props.code, {
         allowExternalResources: config.allowExternalResources,
-        theme: themeSnap,
+        theme: initialThemeRef.current,
+        staticBridge: staticBridgeRef.current,
       });
-    }, [needStaticUnderlay, props.code, themeSnap]);
+    }, [needStaticUnderlay, props.code]);
 
     if (props.interactive && sleeping) {
       return h(
@@ -222,9 +269,10 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       { className: 'dshr-frame-host', style: hostStyle },
       needStaticUnderlay
         ? h('iframe', {
+            ref: staticIframeRef,
             key: 'static',
             className: 'dshr-iframe',
-            sandbox: '',
+            sandbox: 'allow-scripts',
             srcDoc: staticDoc,
             title: t('sandboxFrameTitle'),
             'data-dshr-sandbox': 'static',
@@ -232,7 +280,7 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
         : null,
       props.interactive && blobUrl !== null
         ? h('iframe', {
-            ref: iframeRef,
+            ref: interactiveIframeRef,
             key: blobUrl,
             className: interactiveLoaded ? 'dshr-iframe' : 'dshr-iframe dshr-iframe-overlay',
             style: interactiveLoaded ? undefined : { opacity: 0, pointerEvents: 'none' },

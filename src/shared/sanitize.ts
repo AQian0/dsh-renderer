@@ -28,6 +28,12 @@ export interface HtmlDocumentOptions {
   readonly allowExternalResources: boolean;
   /** Optional host theme tokens mirrored into the document `:root`. */
   readonly theme?: SandboxThemeTokens | undefined;
+  /**
+   * Optional per-instance bridge pair (`token` + cryptographic `nonce`) enabling
+   * exact content-height measurement and live theme sync in static mode while
+   * keeping all author scripts strictly forbidden via `script-src 'nonce-...'`.
+   */
+  readonly staticBridge?: { readonly token: string; readonly nonce: string } | undefined;
 }
 
 /** Additional options for interactive sandbox documents with height/theme postMessage bridging. */
@@ -69,6 +75,7 @@ const FORBIDDEN_STATIC_ATTRS = new Set([
   'shadowrootdelegatesfocus',
   'ping',
   'autofocus',
+  'nonce',
 ]);
 
 /** Attributes whose values carry URLs and must pass protocol validation. */
@@ -414,12 +421,17 @@ export function sanitizeStaticHtml(rawHtml: string, allowExternalResources = fal
 }
 
 /** Build the strict Content-Security-Policy string for static or interactive HTML sandboxes. */
-export function buildSandboxCsp(mode: 'static' | 'interactive', allowExternalResources: boolean): string {
+export function buildSandboxCsp(
+  mode: 'static' | 'interactive',
+  allowExternalResources: boolean,
+  staticNonce?: string,
+): string {
   if (mode === 'static') {
+    const scriptSrc = staticNonce !== undefined ? `script-src 'nonce-${staticNonce}'` : "script-src 'none'";
     if (allowExternalResources) {
       return [
         "default-src 'none'",
-        "script-src 'none'",
+        scriptSrc,
         "style-src 'unsafe-inline' https:",
         'img-src data: https:',
         'font-src data: https:',
@@ -433,7 +445,7 @@ export function buildSandboxCsp(mode: 'static' | 'interactive', allowExternalRes
     }
     return [
       "default-src 'none'",
-      "script-src 'none'",
+      scriptSrc,
       "style-src 'unsafe-inline'",
       'img-src data:',
       'font-src data:',
@@ -505,14 +517,36 @@ function wrapWithHeadPreamble(html: string, preamble: string, scheme: 'light' | 
   return `<!doctype html><html data-theme="${scheme}"><head><meta charset="utf-8">${preamble}</head><body>${html}</body></html>`;
 }
 
+/** Build the lightweight height-measurement, theme-sync, and optional error bridge script. */
+function buildBridgeScript(
+  token: string,
+  options: { readonly nonce?: string; readonly forwardErrors: boolean },
+): string {
+  const safeToken = JSON.stringify(token).replaceAll('<', '\\u003c');
+  const nonceAttr = options.nonce !== undefined ? ` nonce="${escapeHtml(options.nonce)}"` : '';
+  const errorHooks = options.forwardErrors
+    ? `window.addEventListener('error',(e)=>{try{parent.postMessage({token:T,type:'dsh-renderer:error',message:String(e&&e.message||'Script error')},'*');}catch{}});window.addEventListener('unhandledrejection',(e)=>{try{parent.postMessage({token:T,type:'dsh-renderer:error',message:String(e&&e.reason||'Unhandled promise rejection')},'*');}catch{}});`
+    : '';
+  return `<script${nonceAttr} data-dsh-renderer-bridge>(()=>{const T=${safeToken};let timer=0;const measure=()=>{const b=document.body;if(!b)return 0;const cs=getComputedStyle(b);const mt=parseFloat(cs.marginTop)||0;const mb=parseFloat(cs.marginBottom)||0;const rect=Math.ceil(b.getBoundingClientRect().height);return Math.ceil(Math.max(rect,b.scrollHeight)+mt+mb);};const report=()=>{try{const h=measure();if(h>0)parent.postMessage({token:T,type:'dsh-renderer:resize',height:h},'*');}catch{}};const schedule=()=>{if(timer)clearTimeout(timer);timer=setTimeout(report,40);};window.addEventListener('message',(e)=>{const m=e&&e.data;if(!m||typeof m!=='object'||m.token!==T||m.type!=='dsh-renderer:theme'||!m.theme)return;const r=document.documentElement;if(!r)return;const th=m.theme;r.dataset.theme=th.scheme==='dark'?'dark':'light';r.style.colorScheme=r.dataset.theme;if(typeof th.bg==='string')r.style.setProperty('--dsh-bg',th.bg);if(typeof th.fg==='string')r.style.setProperty('--dsh-fg',th.fg);if(typeof th.border==='string')r.style.setProperty('--dsh-border',th.border);if(typeof th.accent==='string')r.style.setProperty('--dsh-accent',th.accent);});${errorHooks}window.addEventListener('load',()=>{report();try{if(typeof ResizeObserver==='function'&&document.body){new ResizeObserver(schedule).observe(document.body);}}catch{}});document.addEventListener('DOMContentLoaded',()=>{report();try{if(typeof ResizeObserver==='function'&&document.body){new ResizeObserver(schedule).observe(document.body);}}catch{}});})();</script>`;
+}
+
 /**
- * Build a complete static HTML document ready for `<iframe sandbox="" srcDoc={...}>`.
+ * Build a complete static HTML document ready for a sandboxed iframe.
+ *
+ * When `options.staticBridge` is omitted, CSP sets `script-src 'none'` for a
+ * zero-script `<iframe sandbox="">`. When `options.staticBridge` is provided,
+ * CSP locks script execution exclusively to `script-src 'nonce-<nonce>'` so
+ * only the host's own height/theme bridge runs while all author scripts stay
+ * stripped and CSP-blocked.
  */
 export function buildStaticHtmlDocument(rawHtml: string, options: HtmlDocumentOptions): string {
   const clean = sanitizeStaticHtml(rawHtml, options.allowExternalResources);
-  const csp = buildSandboxCsp('static', options.allowExternalResources);
+  const bridge = options.staticBridge;
+  const csp = buildSandboxCsp('static', options.allowExternalResources, bridge?.nonce);
   const scheme = options.theme?.scheme === 'dark' ? 'dark' : 'light';
-  const preamble = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">${buildThemeBaseStyle(options.theme)}`;
+  const bridgeScript =
+    bridge !== undefined ? buildBridgeScript(bridge.token, { nonce: bridge.nonce, forwardErrors: false }) : '';
+  const preamble = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">${buildThemeBaseStyle(options.theme)}${bridgeScript}`;
   return wrapWithHeadPreamble(clean, preamble, scheme);
 }
 
@@ -532,9 +566,7 @@ export function buildInteractiveHtmlDocument(rawHtml: string, options: Interacti
 
   const csp = buildSandboxCsp('interactive', options.allowExternalResources);
   const scheme = options.theme?.scheme === 'dark' ? 'dark' : 'light';
-  const safeToken = JSON.stringify(options.token).replaceAll('<', '\\u003c');
-
-  const bridgeScript = `<script data-dsh-renderer-bridge>(()=>{const T=${safeToken};let timer=0;const report=()=>{try{const b=document.body;const h=b?Math.max(b.scrollHeight,Math.ceil(b.getBoundingClientRect().height)):0;if(h>0)parent.postMessage({token:T,type:'dsh-renderer:resize',height:h},'*');}catch{}};const schedule=()=>{if(timer)clearTimeout(timer);timer=setTimeout(report,60);};window.addEventListener('message',(e)=>{const m=e&&e.data;if(!m||typeof m!=='object'||m.token!==T||m.type!=='dsh-renderer:theme'||!m.theme)return;const r=document.documentElement;if(!r)return;const th=m.theme;r.dataset.theme=th.scheme==='dark'?'dark':'light';r.style.colorScheme=r.dataset.theme;if(typeof th.bg==='string')r.style.setProperty('--dsh-bg',th.bg);if(typeof th.fg==='string')r.style.setProperty('--dsh-fg',th.fg);if(typeof th.border==='string')r.style.setProperty('--dsh-border',th.border);if(typeof th.accent==='string')r.style.setProperty('--dsh-accent',th.accent);});window.addEventListener('error',(e)=>{try{parent.postMessage({token:T,type:'dsh-renderer:error',message:String(e&&e.message||'Script error')},'*');}catch{}});window.addEventListener('unhandledrejection',(e)=>{try{parent.postMessage({token:T,type:'dsh-renderer:error',message:String(e&&e.reason||'Unhandled promise rejection')},'*');}catch{}});window.addEventListener('load',()=>{report();try{if(typeof ResizeObserver==='function'&&document.body){new ResizeObserver(schedule).observe(document.body);}}catch{}});document.addEventListener('DOMContentLoaded',schedule);})();</script>`;
+  const bridgeScript = buildBridgeScript(options.token, { forwardErrors: true });
 
   const preamble = `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">${buildThemeBaseStyle(options.theme)}${bridgeScript}`;
   return wrapWithHeadPreamble(stripped, preamble, scheme);
