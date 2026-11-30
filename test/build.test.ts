@@ -590,11 +590,10 @@ test('the client bundle survives re-execution as a classic script without leakin
 
   const complexHtml = `<!doctype html><html><head><title>Complex App</title><style>body{height:100vh;position:fixed}</style></head><body><canvas id="c"></canvas><script>const ctx=c.getContext('2d');requestAnimationFrame(()=>{});</script></body></html>`;
   const complexTree = renderHtmlFence({ lang: 'html', code: complexHtml, streaming: false });
+  assert.equal(complexTree.type, 'button');
   assert.equal(complexTree.props?.['className'], 'dshr-doc-card');
   assert.equal(complexTree.props?.['data-dshr-document-card'], 'html');
-  const hitButton = complexTree.children?.[0] as VNode | undefined;
-  assert.equal(hitButton?.props?.['className'], 'dshr-doc-hit');
-  const onClick = hitButton?.props?.['onClick'] as (() => void) | undefined;
+  const onClick = complexTree.props?.['onClick'] as (() => void) | undefined;
   assert.equal(typeof onClick, 'function');
   onClick?.();
   onClick?.();
@@ -606,6 +605,7 @@ test('the client bundle survives re-execution as a classic script without leakin
   // Complex SVG collapses to an SVG Document Expand Card.
   const complexSvg = `<svg viewBox="0 0 1200 720"><title>System Map</title><defs><linearGradient id="g"/><filter id="f"/><marker id="m"/></defs>${Array.from({ length: 40 }, (_, i) => `<rect x="${i}" y="${i}" width="20" height="20"/><text x="${i}" y="${i}">N${i}</text>`).join('\n')}</svg>`;
   const svgTree = renderSvgFence({ lang: 'svg', code: complexSvg, streaming: false });
+  assert.equal(svgTree.type, 'button');
   assert.equal(svgTree.props?.['className'], 'dshr-doc-card');
   assert.equal(svgTree.props?.['data-dshr-document-card'], 'svg');
 
@@ -632,9 +632,10 @@ test('the client bundle survives re-execution as a classic script without leakin
     streaming: false,
     children: passthroughChild,
   }) as VNode;
+  assert.equal(codeTree.type, 'button');
   assert.equal(codeTree.props?.['className'], 'dshr-doc-card');
   assert.equal(codeTree.props?.['data-dshr-document-card'], 'code');
-  ((codeTree.children?.[0] as VNode | undefined)?.props?.['onClick'] as (() => void) | undefined)?.();
+  (codeTree.props?.['onClick'] as (() => void) | undefined)?.();
   assert.equal(openedResources.length, 3);
   assert.match(openedResources[2]!.address, /^dsh-resource:\/\/dsh-renderer\/artifact\/ts-/);
 

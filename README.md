@@ -6,7 +6,7 @@
 
 - **对话流 Fence 可视化渲染（`conversation.chat.markdown.fence`）**：
   - 支持 `html` 与 `svg` 代码块，流式输出阶段保持原生代码高亮（零闪烁），完成后按复杂度自动分流展示；
-  - **高复杂度内容自动侧栏展开卡片（Antigravity / DSH 原生卡片风格）**：不局限于 HTML——当 HTML（完整页面、交互脚本、全屏视口布局或 Canvas/WebGL）、SVG（大型架构图、密集图元/文字节点）或任意其他语言的代码块/文档（超长代码模块、多节 Markdown 文档、大型 JSON/YAML/SQL 数据、多文件 Diff 等）复杂度过高时（或围栏元信息标注 `sidebar`/`artifact`/`document`），对话流中自动折叠为符合 DSH 原生视觉风格的紧凑文档展开卡片（按类型匹配图标、自动提取标题、行数与体积、快捷复制与「打开」按钮），点击即可在右侧边栏工作台打开展示（围栏元信息标注 `inline` 或关闭 `complexContentToSidebar` 可强制保留行内）；
+  - **高复杂度内容自动侧栏展开卡片（Antigravity / DSH 原生卡片风格）**：不局限于 HTML——当 HTML（完整页面、交互脚本、全屏视口布局或 Canvas/WebGL）、SVG（大型架构图、密集图元/文字节点）或任意其他语言的代码块/文档（超长代码模块、多节 Markdown 文档、大型 JSON/YAML/SQL 数据、多文件 Diff 等）复杂度过高时（或围栏元信息标注 `sidebar`/`artifact`/`document`），对话流中自动折叠为符合 DSH 原生视觉风格的整卡可点击展开卡片（按类型匹配图标、自动提取标题、行数与体积及右侧轻箭头指示），点击任意区域即可在右侧边栏工作台打开展示（围栏元信息标注 `inline` 或关闭 `complexContentToSidebar` 可强制保留行内）；
   - **Shiki 原生语法高亮**：内置 `@shikijs/core` + `@shikijs/engine-javascript`（纯 JS 正则引擎，无 WASM）及常用语言语法包（`html`/`css`/`js`/`ts`/`xml`/`json`/`yaml`/`markdown`/`python`/`bash`/`sql`/`go`/`rust`/`diff`），直接复用 DSH 的 `--shiki-*` 主题变量，在对话流卡片、右侧工作台与全屏弹窗中提供一致的浅/深色源码高亮；
   - **HTML 交互沙箱**：直接在隔离的不透明沙箱（`Blob URL` + `<iframe sandbox="allow-scripts">`，严禁 `allow-same-origin`）中运行，具备内容高度自动贴合、宿主浅/深色主题同步与全局 LRU 休眠回收；
   - **SVG 静态矢量查看器**：自动补全缺失的 `xmlns="http://www.w3.org/2000/svg"` 并剥离脚本，通过 `Blob URL` 在 `<img>` 上下文静态渲染，支持 25%–400% 缩放、适应宽度与透明棋盘格切换。

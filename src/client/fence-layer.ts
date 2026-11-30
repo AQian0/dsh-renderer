@@ -67,8 +67,6 @@ function renderDocumentExpandCard(
     readonly lang: string;
     readonly title: string;
     readonly analysis: ContentComplexityAnalysis;
-    readonly copied: boolean;
-    readonly onCopy: () => void;
     readonly onOpen: () => void;
   },
 ): unknown {
@@ -82,51 +80,28 @@ function renderDocumentExpandCard(
   });
 
   return h(
-    'div',
+    'button',
     {
+      type: 'button',
       className: 'dshr-doc-card',
       'data-dshr-document-card': options.category,
       'data-dshr-lang': options.lang,
-    },
-    h('button', {
-      type: 'button',
-      className: 'dshr-doc-hit',
       title: t('openDocumentNamed', { title: options.title }),
       'aria-label': t('openDocumentNamed', { title: options.title }),
       onClick: options.onOpen,
-    }),
+    },
     h(
       'span',
       { className: 'dshr-doc-icon', 'aria-hidden': true },
       renderIcon(React, iconForCategory(options.category), 20),
     ),
     h(
-      'div',
+      'span',
       { className: 'dshr-doc-details' },
       h('span', { className: 'dshr-doc-title' }, options.title),
       h('span', { className: 'dshr-doc-meta' }, metaSummary),
     ),
-    h(
-      'div',
-      { className: 'dshr-doc-actions' },
-      h(
-        'button',
-        {
-          type: 'button',
-          className: 'dshr-icon-btn',
-          title: options.copied ? t('copied') : t('copy'),
-          'aria-label': options.copied ? t('copied') : t('copy'),
-          onClick: options.onCopy,
-        },
-        renderIcon(React, options.copied ? 'check' : 'copy', 14),
-      ),
-      h(
-        'span',
-        { className: 'dshr-doc-open', 'aria-hidden': true },
-        renderIcon(React, 'sidebar', 14),
-        h('span', null, t('openDocument')),
-      ),
-    ),
+    h('span', { className: 'dshr-doc-chevron', 'aria-hidden': true }, renderIcon(React, 'chevronRight', 16)),
   );
 }
 
@@ -255,8 +230,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
         lang: kind,
         title,
         analysis: complexity,
-        copied,
-        onCopy: handleCopy,
         onOpen: () => handleOpen('sidebar'),
       });
     }
@@ -420,8 +393,6 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
   return function ComplexFenceOverflowLayer(props: FenceSlotProps): unknown {
     const normalizedLang = (props.lang ?? '').trim().toLowerCase();
     const skipForVisualLayer = handledVisualLangs.has(normalizedLang);
-    const [copied, setCopied] = React.useState<boolean>(false);
-    const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const complexity = React.useMemo(
       () =>
@@ -468,27 +439,9 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
       });
     }, [shouldCollapse, artifactId, artifactKind, normalizedLang, title, props.code, props.sessionId]);
 
-    React.useEffect(() => {
-      return () => {
-        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-      };
-    }, []);
-
     if (skipForVisualLayer || props.streaming || !shouldCollapse || complexity === null) {
       return props.children ?? null;
     }
-
-    const handleCopy = (): void => {
-      void copyTextToClipboard(props.code).then((ok) => {
-        if (!ok) return;
-        setCopied(true);
-        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copyTimerRef.current = null;
-        }, 1200);
-      });
-    };
 
     const handleOpen = (): void => {
       openArtifact({
@@ -507,8 +460,6 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
       lang: normalizedLang || 'text',
       title,
       analysis: complexity,
-      copied,
-      onCopy: handleCopy,
       onOpen: handleOpen,
     });
   };

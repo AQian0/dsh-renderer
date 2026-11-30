@@ -21,7 +21,8 @@ export type IconName =
   | 'htmlDoc'
   | 'svgDoc'
   | 'codeDoc'
-  | 'textDoc';
+  | 'textDoc'
+  | 'chevronRight';
 
 /** Render a crisp 14x14 outline icon inheriting `currentColor`. */
 export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unknown {
@@ -115,5 +116,7 @@ export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unkn
         h('path', { d: 'M9.3 1.8v3.5h3.5' }),
         h('path', { d: 'M5.5 8.2h5M5.5 10.4h5M5.5 12.4h3.2' }),
       );
+    case 'chevronRight':
+      return h('svg', svgProps, h('path', { d: 'M6 3.5 10.5 8 6 12.5' }));
   }
 }
