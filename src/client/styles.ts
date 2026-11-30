@@ -254,32 +254,6 @@ export const RENDERER_STYLES = `
   inset: 0;
 }
 
-.dshr-resize-handle {
-  height: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: ns-resize;
-  background: var(--dsw-alias-bg-base, #ffffff);
-  border-top: 0.5px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.04));
-  user-select: none;
-  touch-action: none;
-}
-
-.dshr-resize-handle::after {
-  content: '';
-  width: 32px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.12));
-  transition: background-color 0.14s ease, width 0.14s ease;
-}
-
-.dshr-resize-handle:hover::after {
-  width: 44px;
-  background: var(--dsw-alias-border-l4, rgba(0, 0, 0, 0.22));
-}
-
 .dshr-notice {
   display: flex;
   align-items: center;

@@ -98,7 +98,6 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
     const [frameHeight, setFrameHeight] = React.useState<number>(() =>
       estimateInitialHtmlHeight(props.code, props.maxHeight),
     );
-    const [manualHeight, setManualHeight] = React.useState<number | null>(null);
     const [blobUrl, setBlobUrl] = React.useState<string | null>(null);
     const [interactiveLoaded, setInteractiveLoaded] = React.useState(false);
     const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
@@ -214,62 +213,34 @@ export function createHtmlSandboxComponent(env: ClientEnv) {
       );
     }
 
-    const effectiveHeight = manualHeight ?? frameHeight;
     const hostStyle = props.fillHeight
       ? { height: '100%', flex: '1 1 auto' }
-      : { height: `${Math.min(props.maxHeight, Math.max(MIN_FRAME_HEIGHT, effectiveHeight))}px` };
-
-    const handleResizePointerDown = (event: PointerEvent): void => {
-      if (props.fillHeight || typeof window === 'undefined') return;
-      event.preventDefault();
-      const startY = event.clientY;
-      const startHeight = effectiveHeight;
-      const onMove = (moveEvent: PointerEvent): void => {
-        const next = Math.min(props.maxHeight, Math.max(MIN_FRAME_HEIGHT, startHeight + (moveEvent.clientY - startY)));
-        setManualHeight(Math.round(next));
-      };
-      const onUp = (): void => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    };
+      : { height: `${Math.min(props.maxHeight, Math.max(MIN_FRAME_HEIGHT, frameHeight))}px` };
 
     return h(
-      React.Fragment,
-      null,
-      h(
-        'div',
-        { className: 'dshr-frame-host', style: hostStyle },
-        needStaticUnderlay
-          ? h('iframe', {
-              key: 'static',
-              className: 'dshr-iframe',
-              sandbox: '',
-              srcDoc: staticDoc,
-              title: t('sandboxFrameTitle'),
-              'data-dshr-sandbox': 'static',
-            })
-          : null,
-        props.interactive && blobUrl !== null
-          ? h('iframe', {
-              ref: iframeRef,
-              key: blobUrl,
-              className: interactiveLoaded ? 'dshr-iframe' : 'dshr-iframe dshr-iframe-overlay',
-              style: interactiveLoaded ? undefined : { opacity: 0, pointerEvents: 'none' },
-              sandbox: 'allow-scripts',
-              src: blobUrl,
-              title: t('sandboxFrameTitle'),
-              'data-dshr-sandbox': 'interactive',
-              onLoad: () => setInteractiveLoaded(true),
-            })
-          : null,
-      ),
-      !props.fillHeight
-        ? h('div', {
-            className: 'dshr-resize-handle',
-            onPointerDown: handleResizePointerDown,
+      'div',
+      { className: 'dshr-frame-host', style: hostStyle },
+      needStaticUnderlay
+        ? h('iframe', {
+            key: 'static',
+            className: 'dshr-iframe',
+            sandbox: '',
+            srcDoc: staticDoc,
+            title: t('sandboxFrameTitle'),
+            'data-dshr-sandbox': 'static',
+          })
+        : null,
+      props.interactive && blobUrl !== null
+        ? h('iframe', {
+            ref: iframeRef,
+            key: blobUrl,
+            className: interactiveLoaded ? 'dshr-iframe' : 'dshr-iframe dshr-iframe-overlay',
+            style: interactiveLoaded ? undefined : { opacity: 0, pointerEvents: 'none' },
+            sandbox: 'allow-scripts',
+            src: blobUrl,
+            title: t('sandboxFrameTitle'),
+            'data-dshr-sandbox': 'interactive',
+            onLoad: () => setInteractiveLoaded(true),
           })
         : null,
     );
