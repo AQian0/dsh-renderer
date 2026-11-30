@@ -5,7 +5,7 @@
 
 ## 项目速览
 
-- `@aqian0/dsh-renderer`：面向 DeepSeek Harness 的可扩展渲染器插件包，纯 TypeScript + ESM，**零运行时依赖**。
+- `@aqian0/dsh-renderer`：面向 DeepSeek Harness 的可扩展渲染器插件包，纯 TypeScript + ESM，Host 侧**零运行时依赖**（`@shikijs/*` 作为 `devDependencies` 在构建时打包进 `lib/client.js`）。
 - 入口结构（bundle patch 定义在 `cordis.patch.yml`）：
   - `src/index.ts`（`renderer`）：Host 侧 Cordis 插件入口，导出 `name` / `inject` / `Config` / `apply`，通过 `webserver/index-inject` 下发配置并支持可选 `tools/post-execute` 图像附件桥接；
   - `src/config.ts`：基于 `@deepseek-ai/schemastery` 的配置 schema 与规范化逻辑（共享纯默认值在 `src/shared/config-defaults.ts`）；

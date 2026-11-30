@@ -1,15 +1,14 @@
 /**
- * Highlighted source code viewer shared by Chat fence cards, the right-Sidebar
- * workbench, and fullscreen modal.
+ * Shiki-highlighted source code viewer shared by Chat fence cards, the
+ * right-Sidebar workbench, and fullscreen modal.
  *
- * Uses {@link tokenizeMarkup} mapped onto DSH's `--shiki-token-*` CSS custom
- * properties so HTML, HTM, and SVG code views stay theme-consistent without
- * relying on DSH internal components or duplicating nested headers.
+ * Renders token lines as pure React elements styled via DSH's `--shiki-*`
+ * theme tokens without `dangerouslySetInnerHTML` or nested headers.
  *
  * @module dsh-renderer/client/code-view
  */
 
-import { tokenizeMarkup } from '../shared/highlight.ts';
+import { highlightCode } from './highlight.ts';
 import type { ClientEnv } from './types.ts';
 
 /** Props accepted by the highlighted code viewer. */
@@ -48,13 +47,13 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** Create the React component rendering syntax-highlighted HTML/SVG source. */
+/** Create the React component rendering Shiki-highlighted HTML/SVG source. */
 export function createHighlightedCodeViewComponent(env: ClientEnv) {
   const { React } = env;
   const h = React.createElement;
 
   return function HighlightedCodeView(props: HighlightedCodeViewProps): unknown {
-    const tokens = React.useMemo(() => tokenizeMarkup(props.code, props.lang), [props.code, props.lang]);
+    const lines = React.useMemo(() => highlightCode(props.code, props.lang), [props.code, props.lang]);
 
     const wrapStyle = props.fillHeight
       ? { flex: '1 1 auto', minHeight: 0 }
@@ -75,8 +74,15 @@ export function createHighlightedCodeViewComponent(env: ClientEnv) {
         h(
           'code',
           { className: 'dshr-code-inner' },
-          ...tokens.map((tok, index) =>
-            tok.kind === 'plain' ? tok.text : h('span', { key: index, className: `dshr-tok-${tok.kind}` }, tok.text),
+          ...lines.map((line, lineIndex) =>
+            h(
+              React.Fragment,
+              { key: lineIndex },
+              lineIndex > 0 ? '\n' : null,
+              ...line.map((tok, tokIndex) =>
+                tok.style === undefined ? tok.text : h('span', { key: tokIndex, style: tok.style }, tok.text),
+              ),
+            ),
           ),
         ),
       ),

@@ -14,8 +14,9 @@ export default defineConfig({
   build: {
     outDir: 'lib',
     emptyOutDir: false,
-    minify: false,
+    minify: 'oxc',
     sourcemap: false,
+    chunkSizeWarningLimit: 1500,
     target: 'es2022',
     rollupOptions: {
       input: 'src/client.ts',

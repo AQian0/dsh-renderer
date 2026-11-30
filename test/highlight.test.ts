@@ -1,65 +1,58 @@
 /**
- * Unit tests for the zero-dependency HTML/SVG/CSS/JS syntax tokenizer.
+ * Unit tests for the Shiki-backed client syntax highlighter.
  */
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { tokenizeCss, tokenizeJs, tokenizeMarkup } from '../src/shared/highlight.ts';
+import { highlightCode } from '../src/client/highlight.ts';
 
-test('tokenizeMarkup highlights SVG camelCase tags, attributes, strings, and preserves exact text', () => {
-  const svg =
-    '<!-- demo --><svg viewBox="0 0 320 120"><defs><linearGradient id="g"><stop offset="0%" /></linearGradient></defs></svg>';
-  const tokens = tokenizeMarkup(svg, 'svg');
+test('highlightCode highlights SVG via Shiki XML grammar with DSH --shiki-* CSS variables', () => {
+  const svg = [
+    '<!-- demo -->',
+    '<svg viewBox="0 0 320 120">',
+    '  <defs><linearGradient id="g"><stop offset="0%" /></linearGradient></defs>',
+    '</svg>',
+  ].join('\n');
 
-  // Concatenating all tokens must reproduce the exact original source byte-for-byte.
-  assert.equal(tokens.map((t) => t.text).join(''), svg);
-  assert.ok(tokens.some((t) => t.kind === 'comment' && t.text === '<!-- demo -->'));
-  assert.ok(tokens.some((t) => t.kind === 'tag' && t.text === 'linearGradient'));
-  assert.ok(tokens.some((t) => t.kind === 'attr' && t.text === 'viewBox'));
-  assert.ok(tokens.some((t) => t.kind === 'string' && t.text === '"0 0 320 120"'));
+  const lines = highlightCode(svg, 'svg');
+  assert.equal(lines.length, 4);
+  assert.equal(lines.map((line) => line.map((tok) => tok.text).join('')).join('\n'), svg);
+
+  const flat = lines.flat();
+  assert.ok(
+    flat.some((tok) => tok.text.includes('linearGradient') && tok.style?.['color']?.startsWith('var(--shiki-')),
+  );
+  assert.ok(flat.some((tok) => tok.text.includes('viewBox') && tok.style?.['color']?.startsWith('var(--shiki-')));
+  assert.ok(flat.some((tok) => tok.text.includes('demo') && tok.style?.['color'] === 'var(--shiki-token-comment)'));
 });
 
-test('tokenizeMarkup highlights HTML with embedded CSS and JavaScript losslessly', () => {
+test('highlightCode highlights HTML including embedded CSS and JavaScript losslessly', () => {
   const html = [
     '<!doctype html>',
     '<html>',
-    '<style>body { padding: 16px; color: #fff; /* note */ }</style>',
+    '<style>body { padding: 16px; color: #fff; }</style>',
     '<script>',
-    'const n = 42; // init',
+    'const n = 42;',
     'document.getElementById("val").textContent = String(n);',
     '</script>',
     '</html>',
   ].join('\n');
 
-  const tokens = tokenizeMarkup(html, 'html');
-  assert.equal(tokens.map((t) => t.text).join(''), html);
-  assert.ok(tokens.some((t) => t.kind === 'keyword' && t.text === 'const'));
-  assert.ok(tokens.some((t) => t.kind === 'number' && t.text === '42'));
-  assert.ok(tokens.some((t) => t.kind === 'function' && t.text === 'getElementById'));
-  assert.ok(tokens.some((t) => t.kind === 'comment' && t.text === '// init'));
-  assert.ok(tokens.some((t) => t.kind === 'comment' && t.text === '/* note */'));
-  assert.ok(tokens.some((t) => t.kind === 'number' && t.text === '16px'));
-});
+  const lines = highlightCode(html, 'html');
+  assert.equal(lines.map((line) => line.map((tok) => tok.text).join('')).join('\n'), html);
 
-test('tokenizeCss and tokenizeJs handle empty strings and comments cleanly', () => {
-  assert.deepEqual(tokenizeMarkup('', 'html'), []);
-  const css = '.card { background: var(--dsh-bg); }';
-  assert.equal(
-    tokenizeCss(css)
-      .map((t) => t.text)
-      .join(''),
-    css,
+  const flat = lines.flat();
+  assert.ok(flat.some((tok) => tok.text.trim() === 'const' && tok.style?.['color'] === 'var(--shiki-token-keyword)'));
+  assert.ok(
+    flat.some((tok) => tok.text.includes('getElementById') && tok.style?.['color'] === 'var(--shiki-token-function)'),
   );
-  const js = 'const fn = (x) => `v=${x}`;';
-  const jsTokens = tokenizeJs(js);
-  assert.equal(jsTokens.map((t) => t.text).join(''), js);
-  assert.ok(jsTokens.some((t) => t.kind === 'keyword' && t.text === '=>'));
-  assert.ok(jsTokens.some((t) => t.kind === 'string' && t.text === '`v=${x}`'));
+  assert.ok(flat.some((tok) => tok.text.includes('padding') && tok.style?.['color'] === 'var(--shiki-token-constant)'));
 });
 
-test('tokenizeMarkup falls back to a single plain token above size cap', () => {
-  const huge = 'a'.repeat(100_005);
-  const tokens = tokenizeMarkup(huge, 'html');
-  assert.equal(tokens.length, 1);
-  assert.equal(tokens[0]?.kind, 'plain');
-  assert.equal(tokens[0]?.text.length, huge.length);
+test('highlightCode handles empty input and falls back cleanly past size limit', () => {
+  assert.deepEqual(highlightCode('', 'html'), []);
+  const huge = 'a'.repeat(120_010);
+  const lines = highlightCode(huge, 'html');
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0]?.[0]?.text.length, huge.length);
+  assert.equal(lines[0]?.[0]?.style, undefined);
 });

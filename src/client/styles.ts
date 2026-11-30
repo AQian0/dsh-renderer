@@ -209,39 +209,6 @@ export const RENDERER_STYLES = `
   padding: 0 !important;
 }
 
-.dshr-tok-tag {
-  color: var(--shiki-token-string, #2f9e44);
-}
-
-.dshr-tok-attr {
-  color: var(--shiki-token-function, #6741d9);
-}
-
-.dshr-tok-string {
-  color: var(--shiki-token-constant, #1c7ed6);
-}
-
-.dshr-tok-keyword {
-  color: var(--shiki-token-keyword, #d6336c);
-}
-
-.dshr-tok-function {
-  color: var(--shiki-token-function, #6741d9);
-}
-
-.dshr-tok-number {
-  color: var(--shiki-token-constant, #1c7ed6);
-}
-
-.dshr-tok-comment {
-  color: var(--shiki-token-comment, #868e96);
-  font-style: italic;
-}
-
-.dshr-tok-punctuation {
-  color: var(--shiki-token-punctuation, #495057);
-}
-
 .dshr-frame-host {
   position: relative;
   width: 100%;
