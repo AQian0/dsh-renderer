@@ -85,7 +85,7 @@ function createArtifactViewComponent(env: ClientEnv) {
         h(
           'div',
           { className: 'dshr-toolbar-group' },
-          h('span', { className: 'dshr-lang' }, record.title),
+          h('span', { className: 'dshr-workbench-title', title: record.title }, record.title),
           h(
             'div',
             { className: 'dshr-seg', role: 'tablist' },
@@ -202,8 +202,9 @@ function createArtifactViewComponent(env: ClientEnv) {
                 : { display: 'none' },
           },
           isSvg
-            ? h(SvgViewer, { code: record.code, maxHeight: 2000, fillHeight: true })
+            ? h(SvgViewer, { key: record.id, code: record.code, maxHeight: 2000, fillHeight: true })
             : h(HtmlSandbox, {
+                key: record.id,
                 sandboxId: `workbench-${record.id}`,
                 code: record.code,
                 maxHeight: 2000,
@@ -232,32 +233,93 @@ export function registerWorkbench(ctx: ClientContext, env: ClientEnv): () => voi
 
   // 1. Optional right-Sidebar tab registration (`dsh-resource://dsh-renderer/artifact/**`).
   if (env.config.enableWorkbench) {
-    try {
-      const tabsRegistry = ctx.get?.('sidebarRightTabs') as ClientSidebarRightTabsService | undefined;
-      if (tabsRegistry !== undefined && typeof tabsRegistry.register === 'function') {
-        const stopType = tabsRegistry.register({
+    const resolveTabAddress = (props: SidebarRightTabProps): string => {
+      const tab = props.useTabInfo?.()?.tab;
+      return tab?.navigation?.address ?? tab?.contentId ?? '';
+    };
+
+    const SidebarArtifactTab = (props: SidebarRightTabProps): unknown => {
+      useArtifactStoreTick(env);
+      const record = artifacts.getByAddress(resolveTabAddress(props));
+      return h(ArtifactView, { record });
+    };
+
+    const SidebarArtifactTitle = (props: SidebarRightTabProps): unknown => {
+      useArtifactStoreTick(env);
+      const tab = props.useTabInfo?.()?.tab;
+      const address = tab?.navigation?.address ?? tab?.contentId ?? '';
+      const record = artifacts.getByAddress(address);
+      const iconName = record?.kind === 'svg' ? 'svgDoc' : 'htmlDoc';
+      const label = record?.title ?? tab?.title ?? t('artifactTabTitle');
+      return h(
+        React.Fragment,
+        null,
+        h('span', { className: 'dshr-tab-title-icon', 'aria-hidden': true }, renderIcon(React, iconName, 16)),
+        label,
+      );
+    };
+
+    const registerSidebarTab = (
+      targetCtx: ClientContext,
+      tabsRegistry: ClientSidebarRightTabsService,
+    ): (() => void) => {
+      const localDisposers: Array<() => void> = [];
+      localDisposers.push(
+        tabsRegistry.register({
           id: WORKBENCH_TAB_ID,
           kind: WORKBENCH_TAB_KIND,
           patterns: [`${ARTIFACT_RESOURCE_PREFIX}**`],
           priority: 'extension',
           title: (address: string) => artifacts.getByAddress(address)?.title ?? t('artifactTabTitle'),
           keepMounted: false,
-        });
-        disposers.push(stopType);
+        }),
+      );
 
-        const SidebarArtifactTab = (props: SidebarRightTabProps): unknown => {
-          useArtifactStoreTick(env);
-          const tabInfo = props.useTabInfo?.();
-          const address = tabInfo?.tab?.contentId ?? '';
-          const record = artifacts.getByAddress(address);
-          return h(ArtifactView, { record });
-        };
+      const slots = targetCtx.slots ?? ctx.slots;
+      const stopBody = slots?.inject('sidebar.right.pane.tab', () =>
+        slots?.register({ name: 'sidebar.right.pane.tab', key: WORKBENCH_TAB_ID }, SidebarArtifactTab),
+      );
+      if (typeof stopBody === 'function') {
+        localDisposers.push(stopBody);
+      }
 
-        const stopSlot = ctx.slots?.inject('sidebar.right.pane.tab', () =>
-          ctx.slots?.register({ name: 'sidebar.right.pane.tab', key: WORKBENCH_TAB_ID }, SidebarArtifactTab),
-        );
-        if (typeof stopSlot === 'function') {
-          disposers.push(stopSlot);
+      const stopTitle = slots?.inject('sidebar.right.pane.tab.title', () =>
+        slots?.register({ name: 'sidebar.right.pane.tab.title', key: WORKBENCH_TAB_ID }, SidebarArtifactTitle),
+      );
+      if (typeof stopTitle === 'function') {
+        localDisposers.push(stopTitle);
+      }
+
+      return () => {
+        for (const dispose of localDisposers.reverse()) {
+          try {
+            dispose();
+          } catch {
+            // Keep unwinding remaining registrations.
+          }
+        }
+      };
+    };
+
+    try {
+      const tabsRegistry = ctx.get?.('sidebarRightTabs') as ClientSidebarRightTabsService | undefined;
+      if (tabsRegistry !== undefined && typeof tabsRegistry.register === 'function') {
+        disposers.push(registerSidebarTab(ctx, tabsRegistry));
+      } else if (typeof ctx.inject === 'function') {
+        const fiber = ctx.inject(['sidebarRightTabs'], (scopedCtx) => {
+          const lateRegistry = scopedCtx.get?.('sidebarRightTabs') as ClientSidebarRightTabsService | undefined;
+          if (lateRegistry === undefined || typeof lateRegistry.register !== 'function') return;
+          const cleanup = registerSidebarTab(scopedCtx, lateRegistry);
+          if (typeof scopedCtx.effect === 'function') {
+            scopedCtx.effect(() => cleanup, 'dsh-renderer: sidebar-tab');
+          } else {
+            disposers.push(cleanup);
+          }
+        }) as { dispose?: () => void } | undefined;
+        if (typeof fiber?.dispose === 'function') {
+          disposers.push(() => {
+            fiber.dispose?.();
+          });
         }
       }
     } catch {

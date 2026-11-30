@@ -5,12 +5,13 @@
 ## 功能特性（Phase 1）
 
 - **对话流 Fence 可视化渲染（`conversation.chat.markdown.fence`）**：
-  - 支持 `html` 与 `svg` 代码块，流式输出阶段保持原生代码高亮（零闪烁），完成后切换为可视化预览卡片（支持「预览 / 源码 / 复制 / 下载 / 全屏 / 侧栏打开」）；
+  - 支持 `html` 与 `svg` 代码块，流式输出阶段保持原生代码高亮（零闪烁），完成后按复杂度自动分流展示；
+  - **复杂 HTML 文档展开卡片（Antigravity / DSH 原生卡片风格）**：当 HTML 包含完整页面结构、较长脚本/样式、全屏视口布局（`100vh`/`fixed`）或交互式 Canvas/WebGL 等高复杂度特征时（或围栏元信息标注 `sidebar`/`artifact`/`document`），对话流中自动折叠为符合 DSH 原生视觉风格的紧凑文档展开卡片（含图标、自动提取的文档标题、行数与体积、快捷复制与「打开」按钮），点击即可在右侧边栏工作台打开展示（围栏元信息标注 `inline` 或关闭 `complexHtmlToSidebar` 可强制行内预览）；
   - **Shiki 原生语法高亮**：内置 `@shikijs/core` + `@shikijs/engine-javascript`（纯 JS 正则引擎，无 WASM）与 `html`/`xml` 语法包，直接复用 DSH 的 `--shiki-*` 主题变量，在对话流卡片、右侧工作台与全屏弹窗中提供一致的浅/深色源码高亮；
   - **HTML 交互沙箱**：直接在隔离的不透明沙箱（`Blob URL` + `<iframe sandbox="allow-scripts">`，严禁 `allow-same-origin`）中运行，具备内容高度自动贴合、宿主浅/深色主题同步与全局 LRU 休眠回收；
   - **SVG 静态矢量查看器**：自动补全缺失的 `xmlns="http://www.w3.org/2000/svg"` 并剥离脚本，通过 `Blob URL` 在 `<img>` 上下文静态渲染，支持 25%–400% 缩放、适应宽度与透明棋盘格切换。
 - **右侧边栏 Artifact 工作台与全屏降级**：
-  - 当宿主存在 `sidebarRight` / `sidebarRightTabs` 服务时，注册独立 `dsh-renderer:artifact` Tab，可将任意 HTML/SVG 产物投射到右侧边栏（支持停靠、悬浮与源码对照）；无侧栏服务时自动降级为 `shell.overlay` 全屏 Modal。
+  - 当宿主存在 `sidebarRight` / `sidebarRightTabs` 服务时，注册独立 `dsh-renderer:artifact` Tab 与自定义标签标题图标，可将任意 HTML/SVG 产物投射到右侧边栏（同内容重复点击自动聚焦复用已有标签，支持停靠、悬浮与源码对照）；无侧栏服务时自动降级为 `shell.overlay` 全屏 Modal。
 - **非破坏性行内富媒体补齐（`conversation.chat.turnTail`）**：
   - 扫描已完成轮次的 Assistant 正文（自动跳过代码块与行内代码），提取并渲染被内置 Markdown 忽略的 `![alt](data:image/*)`、裸 `<img ...>` 与裸 `<svg>` 片段，支持灯箱查看大图。
 - **Host 配置下发与可选工具图像桥接**：
@@ -29,6 +30,7 @@
         defaultView: preview # preview | code
         allowExternalResources: false
         enableWorkbench: true
+        complexHtmlToSidebar: true
         enableTurnMediaFallback: true
         bridgeToolDataImages: false
         maxContentBytes: 524288
@@ -46,11 +48,12 @@
 │   ├── index.ts             # Host 插件入口（webserver/index-inject 与可选图像桥接）
 │   ├── config.ts            # Schemastery 配置 schema 与规范化逻辑
 │   ├── host/                # Host 侧辅助模块（media-bridge）
-│   ├── shared/              # Host/Client 共享纯模块（默认配置、HTML/SVG 净化、媒体提取、LRU 沙箱核心）
+│   ├── shared/              # Host/Client 共享纯模块（默认配置、HTML 复杂度分析、HTML/SVG 净化、媒体提取、LRU 沙箱核心）
 │   ├── client.ts            # Web Client 入口（经 vite.client.config.ts 打包为单一 IIFE lib/client.js）
 │   └── client/              # 浏览器渲染模块（styles/locales/theme/sandbox/svg-view/fence-layer/workbench/turn-media）
 ├── test/
 │   ├── build.test.ts        # 构建产物、清单、工具链与客户端重执行守卫测试
+│   ├── html-complexity.test.ts # HTML 复杂度判定、标题提取与产物 ID 单元测试
 │   ├── index.test.ts        # Host 入口、配置与工具图像桥接单元测试
 │   ├── sanitize.test.ts     # HTML/SVG 净化与 CSP 安全单元测试
 │   ├── media-extractor.test.ts # 正文媒体提取与代码块去重单元测试

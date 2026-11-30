@@ -1,17 +1,24 @@
 /**
  * `conversation.chat.markdown.fence` HOC layer for `html` and `svg`.
  *
- * Follows DSH's native code-block visual grammar:
+ * Follows DSH's native visual grammar:
  * - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
- * - Root element has `margin: 0` and inherits DSH's 16px card radius and hairline border.
- * - Single clean header bar with language label, segmented Preview/Code switch,
- *   contextual Copy/Wrap icons in Code view, and Workbench/Fullscreen/Download actions.
- * - Code view uses our own zero-dependency tokenizer aligned to DSH's `--shiki-token-*`
- *   variables, avoiding any nested double-header or private React tree peeking.
+ * - When an HTML fence is complex (full webpage, interactive app, heavy layout/scripts)
+ *   and `complexHtmlToSidebar` is enabled, renders a compact DSH-native Document Expand
+ *   Card (matching DSH Plan/Deliverable cards and Antigravity artifact cards) that opens
+ *   the artifact in the right Sidebar workbench on click.
+ * - Simple HTML snippets and SVG fences render inline inside a single-header DSH card
+ *   with segmented Preview/Code switch, Shiki highlighting, and Workbench/Fullscreen/Download.
  *
  * @module dsh-renderer/client/fence-layer
  */
 
+import {
+  analyzeHtmlComplexity,
+  computeArtifactId,
+  deriveHtmlDocumentTitle,
+  formatByteSize,
+} from '../shared/html-complexity.ts';
 import { utf8ByteLength } from '../shared/sanitize.ts';
 import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
 import { renderIcon } from './icons.ts';
@@ -21,23 +28,9 @@ import type { ClientEnv, FenceSlotProps } from './types.ts';
 
 let fenceInstanceSeq = 0;
 
-/** Derive a concise human-readable title from fence metadata or `<title>` tag. */
-function deriveArtifactTitle(lang: string, code: string, meta?: string): string {
-  const trimmedMeta = meta?.trim();
-  if (trimmedMeta !== undefined && trimmedMeta.length > 0) {
-    const titleAttr = /\btitle\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))/i.exec(trimmedMeta);
-    const extracted = titleAttr?.[1] ?? titleAttr?.[2] ?? titleAttr?.[3];
-    if (extracted !== undefined && extracted.length > 0) return extracted.slice(0, 60);
-  }
-  const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(code);
-  const tagText = titleTag?.[1]?.trim();
-  if (tagText !== undefined && tagText.length > 0) return tagText.slice(0, 60);
-  return lang === 'svg' ? 'svg' : 'html';
-}
-
 /** Create the HOC component registered into `conversation.chat.markdown.fence`. */
 export function createFenceLayerComponent(env: ClientEnv) {
-  const { React, config, t, openArtifact } = env;
+  const { React, config, t, artifacts, openArtifact } = env;
   const h = React.createElement;
   const HtmlSandbox = createHtmlSandboxComponent(env);
   const SvgViewer = createSvgViewerComponent(env);
@@ -45,6 +38,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
 
   return function VisualFenceLayer(props: FenceSlotProps): unknown {
     const isSvg = props.lang === 'svg';
+    const kind: 'html' | 'svg' = isSvg ? 'svg' : 'html';
     const [view, setView] = React.useState<'preview' | 'code'>(config.defaultView);
     const [mountedPreview, setMountedPreview] = React.useState<boolean>(config.defaultView === 'preview');
     const [mountedCode, setMountedCode] = React.useState<boolean>(config.defaultView === 'code');
@@ -56,6 +50,38 @@ export function createFenceLayerComponent(env: ClientEnv) {
     if (instanceIdRef.current === null) {
       instanceIdRef.current = `fence-${++fenceInstanceSeq}`;
     }
+
+    const complexity = React.useMemo(
+      () => (!isSvg && !props.streaming ? analyzeHtmlComplexity(props.code, props.meta) : null),
+      [isSvg, props.streaming, props.code, props.meta],
+    );
+    const useDocumentCard = !isSvg && !props.streaming && config.complexHtmlToSidebar && complexity?.isComplex === true;
+
+    const artifactId = React.useMemo(
+      () => (props.streaming ? '' : computeArtifactId(kind, props.code)),
+      [props.streaming, kind, props.code],
+    );
+    const title = React.useMemo(
+      () =>
+        deriveHtmlDocumentTitle(props.code, props.meta, useDocumentCard ? t('htmlDocument') : isSvg ? 'svg' : 'html'),
+      [props.code, props.meta, useDocumentCard, isSvg],
+    );
+
+    // Pre-hydrate settled complex HTML documents into ArtifactStore so restored right-Sidebar
+    // tabs reconnect automatically after a page reload.
+    React.useEffect(() => {
+      if (!useDocumentCard || artifactId.length === 0) return;
+      if (utf8ByteLength(props.code) > config.maxContentBytes) return;
+      const existing = artifacts.get(artifactId);
+      if (existing !== undefined && existing.code === props.code && existing.title === title) return;
+      artifacts.put({
+        id: artifactId,
+        kind,
+        title,
+        code: props.code,
+        sessionId: props.sessionId,
+      });
+    }, [useDocumentCard, artifactId, kind, title, props.code, props.sessionId]);
 
     React.useEffect(() => {
       return () => {
@@ -69,7 +95,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
       setView(next);
     };
 
-    // Never mount sandboxes while the assistant is still streaming tokens.
+    // Never mount sandboxes or collapse into a document card while still streaming tokens.
     if (props.streaming) {
       return props.children ?? null;
     }
@@ -83,9 +109,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
         h('div', { className: 'dshr-code-wrap' }, props.children),
       );
     }
-
-    const kind: 'html' | 'svg' = isSvg ? 'svg' : 'html';
-    const title = deriveArtifactTitle(props.lang, props.code, props.meta);
 
     const handleDownload = (): void => {
       const ext = isSvg ? 'svg' : 'html';
@@ -107,6 +130,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
 
     const handleOpen = (destination: 'sidebar' | 'modal'): void => {
       openArtifact({
+        id: artifactId,
         kind,
         title,
         code: props.code,
@@ -114,6 +138,53 @@ export function createFenceLayerComponent(env: ClientEnv) {
         destination,
       });
     };
+
+    // Complex HTML renders as a compact DSH-native Document Expand Card in the Chat stream.
+    if (useDocumentCard && complexity !== null) {
+      const metaSummary = t('docMeta', {
+        lines: complexity.metrics.lines,
+        size: formatByteSize(complexity.metrics.bytes),
+      });
+      return h(
+        'div',
+        { className: 'dshr-doc-card', 'data-dshr-document-card': 'html' },
+        h('button', {
+          type: 'button',
+          className: 'dshr-doc-hit',
+          title: t('openDocumentNamed', { title }),
+          'aria-label': t('openDocumentNamed', { title }),
+          onClick: () => handleOpen('sidebar'),
+        }),
+        h('span', { className: 'dshr-doc-icon', 'aria-hidden': true }, renderIcon(React, 'htmlDoc', 20)),
+        h(
+          'div',
+          { className: 'dshr-doc-details' },
+          h('span', { className: 'dshr-doc-title' }, title),
+          h('span', { className: 'dshr-doc-meta' }, metaSummary),
+        ),
+        h(
+          'div',
+          { className: 'dshr-doc-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dshr-icon-btn',
+              title: copied ? t('copied') : t('copy'),
+              'aria-label': copied ? t('copied') : t('copy'),
+              onClick: handleCopy,
+            },
+            renderIcon(React, copied ? 'check' : 'copy', 14),
+          ),
+          h(
+            'span',
+            { className: 'dshr-doc-open', 'aria-hidden': true },
+            renderIcon(React, 'sidebar', 14),
+            h('span', null, t('openDocument')),
+          ),
+        ),
+      );
+    }
 
     return h(
       'div',

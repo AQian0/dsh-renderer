@@ -92,16 +92,22 @@ function createApply(hostRequire: RequireFn) {
         return undefined;
       }
     })();
-    const t = (key: LocaleKey): string => {
+    const interpolate = (template: string, params?: Record<string, string | number>): string => {
+      if (params === undefined) return template;
+      return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) =>
+        name in params ? String(params[name]) : match,
+      );
+    };
+    const t = (key: LocaleKey, params?: Record<string, string | number>): string => {
       try {
-        const translated = boundTranslate?.(key);
+        const translated = boundTranslate?.(key, params);
         if (typeof translated === 'string' && translated.length > 0 && translated !== key) {
-          return translated;
+          return interpolate(translated, params);
         }
       } catch {
         // Fall back to baseline English string.
       }
-      return EN_DICT[key];
+      return interpolate(EN_DICT[key], params);
     };
 
     // 3. Inject scoped plugin stylesheet and tear it down on plugin unload.
@@ -123,6 +129,7 @@ function createApply(hostRequire: RequireFn) {
 
     const openArtifact: ClientEnv['openArtifact'] = (input) => {
       const record = artifacts.put({
+        id: input.id,
         kind: input.kind,
         title: input.title,
         code: input.code,

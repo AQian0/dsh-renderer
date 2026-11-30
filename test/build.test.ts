@@ -499,8 +499,9 @@ test('the client bundle survives re-execution as a classic script without leakin
   assert.equal(typeof clientModule.apply, 'function');
 
   const dictionariesByNamespace: Record<string, Record<string, Record<string, string>>> = {};
-  const registeredSlots: Array<Record<string, unknown>> = [];
+  const registeredSlots: Array<{ readonly definition: Record<string, unknown>; readonly component: unknown }> = [];
   const registeredTabs: Array<Record<string, unknown>> = [];
+  const openedResources: Array<{ readonly address: string; readonly options: unknown }> = [];
   const cleanups: Array<() => void> = [];
 
   clientModule.apply?.({
@@ -516,8 +517,8 @@ test('the client bundle survives re-execution as a classic script without leakin
         const dispose = callback();
         return typeof dispose === 'function' ? (dispose as () => void) : () => {};
       },
-      register: (definition: Record<string, unknown>) => {
-        registeredSlots.push(definition);
+      register: (definition: Record<string, unknown>, component: unknown) => {
+        registeredSlots.push({ definition, component });
         return () => {};
       },
     },
@@ -527,6 +528,13 @@ test('the client bundle survives re-execution as a classic script without leakin
           register: (def: Record<string, unknown>) => {
             registeredTabs.push(def);
             return () => {};
+          },
+        };
+      }
+      if (service === 'sidebarRight') {
+        return {
+          openResource: (address: string, options: unknown) => {
+            openedResources.push({ address, options });
           },
         };
       }
@@ -548,17 +556,55 @@ test('the client bundle survives re-execution as a classic script without leakin
     'zh and en dictionaries must carry identical keys',
   );
 
-  // Verify fence layers, workbench tab, fullscreen modal, and turnTail media fallback are registered.
+  // Verify fence layers, workbench tab + title, fullscreen modal, and turnTail media fallback are registered.
   const fenceKeys = registeredSlots
-    .filter((entry) => entry['name'] === 'conversation.chat.markdown.fence')
-    .map((entry) => entry['key'])
+    .filter((entry) => entry.definition['name'] === 'conversation.chat.markdown.fence')
+    .map((entry) => entry.definition['key'])
     .sort();
   assert.deepEqual(fenceKeys, ['html', 'svg']);
-  assert.ok(registeredSlots.some((entry) => entry['name'] === 'shell.overlay'));
-  assert.ok(registeredSlots.some((entry) => entry['name'] === 'conversation.chat.turnTail'));
-  assert.ok(registeredSlots.some((entry) => entry['name'] === 'sidebar.right.pane.tab'));
+  assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'shell.overlay'));
+  assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'conversation.chat.turnTail'));
+  assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'sidebar.right.pane.tab'));
+  assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'sidebar.right.pane.tab.title'));
   assert.equal(registeredTabs.length, 1);
   assert.equal(registeredTabs[0]?.['kind'], 'dsh-renderer:artifact');
+
+  // Verify simple HTML renders inline while complex HTML renders a DSH Document Expand Card that opens the Sidebar.
+  const htmlFenceEntry = registeredSlots.find(
+    (entry) => entry.definition['name'] === 'conversation.chat.markdown.fence' && entry.definition['key'] === 'html',
+  );
+  assert.ok(typeof htmlFenceEntry?.component === 'function');
+  type VNode = { type?: unknown; props?: Record<string, unknown>; children?: unknown[] };
+  const renderFence = htmlFenceEntry.component as (props: Record<string, unknown>) => VNode;
+
+  const simpleTree = renderFence({ lang: 'html', code: '<div>Simple badge</div>', streaming: false });
+  assert.equal(simpleTree.props?.['className'], 'dshr-card');
+  assert.equal(simpleTree.props?.['data-dshr-fence'], 'html');
+
+  const complexHtml = `<!doctype html><html><head><title>Complex App</title><style>body{height:100vh;position:fixed}</style></head><body><canvas id="c"></canvas><script>const ctx=c.getContext('2d');requestAnimationFrame(()=>{});</script></body></html>`;
+  const complexTree = renderFence({ lang: 'html', code: complexHtml, streaming: false });
+  assert.equal(complexTree.props?.['className'], 'dshr-doc-card');
+  assert.equal(complexTree.props?.['data-dshr-document-card'], 'html');
+  const hitButton = complexTree.children?.[0] as VNode | undefined;
+  assert.equal(hitButton?.props?.['className'], 'dshr-doc-hit');
+  const onClick = hitButton?.props?.['onClick'] as (() => void) | undefined;
+  assert.equal(typeof onClick, 'function');
+  onClick?.();
+  onClick?.();
+  assert.equal(openedResources.length, 2);
+  assert.match(openedResources[0]!.address, /^dsh-resource:\/\/dsh-renderer\/artifact\/html-/);
+  assert.equal(openedResources[0]!.address, openedResources[1]!.address, 're-clicking reuses the same artifact tab');
+  assert.equal((openedResources[0]!.options as { destination?: string } | undefined)?.destination, 'sidebar');
+
+  // Verify the right-Sidebar tab title component renders an icon + live artifact title.
+  const tabTitleEntry = registeredSlots.find((entry) => entry.definition['name'] === 'sidebar.right.pane.tab.title');
+  assert.ok(typeof tabTitleEntry?.component === 'function');
+  const titleTree = (tabTitleEntry.component as (props: Record<string, unknown>) => VNode)({
+    useTabInfo: () => ({
+      tab: { contentId: openedResources[0]!.address, title: 'Fallback Title' },
+    }),
+  });
+  assert.equal(titleTree.children?.[1], 'Complex App');
 
   // Verify all owned effects tear down cleanly without throwing.
   for (const cleanup of cleanups) {

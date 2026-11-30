@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "自定义渲染器",
-    "description": "面向 DeepSeek Harness 的 HTML/SVG 沙箱可视化预览、右侧工作台与行内媒体补齐插件。"
+    "description": "面向 DeepSeek Harness 的 HTML/SVG 沙箱可视化预览、复杂 HTML 文档卡片侧栏展开与行内媒体补齐插件。"
   }
 }

@@ -63,6 +63,7 @@ export interface ClientContext {
   readonly slots?: ClientSlotsService;
   readonly locale?: ClientLocaleService;
   get?(name: string): unknown;
+  inject?(deps: readonly string[], callback: (ctx: ClientContext) => void): unknown;
   on?(event: string, listener: (...args: unknown[]) => void): () => void;
   effect?(body: () => unknown, label?: string): () => void;
 }
@@ -104,13 +105,17 @@ export interface ChatNodeLike {
   };
 }
 
-/** Props passed to `sidebar.right.pane.tab` keyed tab bodies. */
+/** Props passed to `sidebar.right.pane.tab` and `sidebar.right.pane.tab.title` keyed entries. */
 export interface SidebarRightTabProps {
   readonly useTabInfo?: () => {
     readonly tab?: {
       readonly id?: string;
+      readonly title?: string;
       readonly contentId?: string;
       readonly visible?: boolean;
+      readonly navigation?: {
+        readonly address?: string;
+      };
     };
   };
 }
@@ -130,6 +135,7 @@ export interface ClientEnv {
   readonly sandboxPool: SandboxLruPool;
   readonly artifacts: ArtifactStore;
   readonly openArtifact: (input: {
+    readonly id?: string | undefined;
     readonly kind: 'html' | 'svg';
     readonly title: string;
     readonly code: string;

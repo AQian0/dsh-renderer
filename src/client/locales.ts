@@ -34,6 +34,10 @@ export const EN_DICT = {
   svgPreviewAlt: 'Rendered SVG preview',
   artifactMissing: 'This preview artifact is no longer available in memory.',
   artifactTabTitle: 'Preview',
+  htmlDocument: 'HTML Document',
+  openDocument: 'Open',
+  openDocumentNamed: 'Open HTML document in sidebar: {title}',
+  docMeta: 'HTML Document · {lines} lines · {size}',
   turnMediaHeading: 'Inline visual media',
   openImage: 'Inspect image',
 } as const;
@@ -66,6 +70,10 @@ export const ZH_DICT: Record<LocaleKey, string> = {
   svgPreviewAlt: 'SVG 矢量预览',
   artifactMissing: '当前预览产物已不在内存中。',
   artifactTabTitle: '预览工作台',
+  htmlDocument: 'HTML 文档',
+  openDocument: '打开',
+  openDocumentNamed: '在侧边栏打开 HTML 文档：{title}',
+  docMeta: 'HTML 文档 · {lines} 行 · {size}',
   turnMediaHeading: '行内视觉媒体',
   openImage: '查看大图',
 };
