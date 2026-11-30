@@ -7,6 +7,7 @@
  */
 
 import { ARTIFACT_RESOURCE_PREFIX, type ArtifactRecord } from '../shared/sandbox-core.ts';
+import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
 import { renderIcon } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
@@ -32,6 +33,7 @@ function createArtifactViewComponent(env: ClientEnv) {
   const h = React.createElement;
   const HtmlSandbox = createHtmlSandboxComponent(env);
   const SvgViewer = createSvgViewerComponent(env);
+  const HighlightedCodeView = createHighlightedCodeViewComponent(env);
 
   return function ArtifactView(props: {
     readonly record: ArtifactRecord | undefined;
@@ -39,7 +41,16 @@ function createArtifactViewComponent(env: ClientEnv) {
   }): unknown {
     const [view, setView] = React.useState<'preview' | 'code'>('preview');
     const [mountedCode, setMountedCode] = React.useState(false);
+    const [wrapped, setWrapped] = React.useState(true);
+    const [copied, setCopied] = React.useState(false);
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
+    const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    React.useEffect(() => {
+      return () => {
+        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      };
+    }, []);
 
     if (props.record === undefined) {
       return h('div', { className: 'dshr-sleeping' }, t('artifactMissing'));
@@ -52,6 +63,18 @@ function createArtifactViewComponent(env: ClientEnv) {
 
     const record = props.record;
     const isSvg = record.kind === 'svg';
+
+    const handleCopy = (): void => {
+      void copyTextToClipboard(record.code).then((ok) => {
+        if (!ok) return;
+        setCopied(true);
+        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1200);
+      });
+    };
 
     return h(
       'div',
@@ -95,6 +118,31 @@ function createArtifactViewComponent(env: ClientEnv) {
         h(
           'div',
           { className: 'dshr-actions' },
+          view === 'code'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dshr-icon-btn',
+                  title: t('wrap'),
+                  'aria-label': t('wrap'),
+                  'aria-pressed': wrapped,
+                  onClick: () => setWrapped((prev) => !prev),
+                },
+                renderIcon(React, 'wrap', 14),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dshr-icon-btn',
+              title: copied ? t('copied') : t('copy'),
+              'aria-label': copied ? t('copied') : t('copy'),
+              onClick: handleCopy,
+            },
+            renderIcon(React, copied ? 'check' : 'copy', 14),
+          ),
           h(
             'button',
             {
@@ -130,12 +178,19 @@ function createArtifactViewComponent(env: ClientEnv) {
         { className: 'dshr-workbench-body' },
         mountedCode
           ? h(
-              'pre',
+              'div',
               {
-                className: 'dshr-workbench-code',
-                style: view === 'code' ? undefined : { display: 'none' },
+                style:
+                  view === 'code'
+                    ? { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }
+                    : { display: 'none' },
               },
-              record.code,
+              h(HighlightedCodeView, {
+                code: record.code,
+                lang: isSvg ? 'svg' : 'html',
+                wrapped,
+                fillHeight: true,
+              }),
             )
           : null,
         h(

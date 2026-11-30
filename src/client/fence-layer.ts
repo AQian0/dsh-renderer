@@ -1,64 +1,25 @@
 /**
- * `conversation.chat.markdown.fence` HOC layer for `html`, `htm`, and `svg`.
+ * `conversation.chat.markdown.fence` HOC layer for `html` and `svg`.
  *
  * Follows DSH's native code-block visual grammar:
  * - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
  * - Root element has `margin: 0` and inherits DSH's 16px card radius and hairline border.
- * - Header combines subtle monospace language label, segmented Preview/Code switch,
- *   and borderless ghost icon buttons (workbench, fullscreen, download).
+ * - Single clean header bar with language label, segmented Preview/Code switch,
+ *   contextual Copy/Wrap icons in Code view, and Workbench/Fullscreen/Download actions.
+ * - Code view uses our own zero-dependency tokenizer aligned to DSH's `--shiki-token-*`
+ *   variables, avoiding any nested double-header or private React tree peeking.
  *
  * @module dsh-renderer/client/fence-layer
  */
 
 import { utf8ByteLength } from '../shared/sanitize.ts';
+import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
 import { renderIcon } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
-import type { ClientEnv, FenceSlotProps, ReactRuntime } from './types.ts';
+import type { ClientEnv, FenceSlotProps } from './types.ts';
 
 let fenceInstanceSeq = 0;
-
-/**
- * DSH's Shiki fence alias map (`FenceCodeBlock`) includes `xml` and `html`
- * grammars, but omits `svg` and `htm` aliases. In `conversation.chat.markdown.fence`,
- * `ui-renderer` wraps the owner's `<FenceCodeBlock>` inside `<HocContentBoundary>`,
- * so we walk down at most 3 React element levels to clone the `<FenceCodeBlock>`
- * with the canonical Shiki language (`xml` / `html`) while preserving boundaries
- * and importing zero internal DSH UI packages.
- */
-function rewriteFenceLang(
-  React: ReactRuntime,
-  node: unknown,
-  fromLang: string,
-  toLang: string,
-  depth: number,
-): unknown {
-  if (
-    typeof React.isValidElement !== 'function' ||
-    typeof React.cloneElement !== 'function' ||
-    !React.isValidElement(node)
-  ) {
-    return node;
-  }
-  const nodeProps = node.props;
-  if (nodeProps !== undefined && nodeProps['lang'] === fromLang) {
-    return React.cloneElement(node, { lang: toLang });
-  }
-  if (depth <= 0 || nodeProps === undefined || nodeProps['children'] === undefined) {
-    return node;
-  }
-  const nextChild = rewriteFenceLang(React, nodeProps['children'], fromLang, toLang, depth - 1);
-  if (nextChild === nodeProps['children']) {
-    return node;
-  }
-  return React.cloneElement(node, { children: nextChild });
-}
-
-function resolveHighlightedCodeChildren(React: ReactRuntime, lang: string, children: unknown): unknown {
-  const shikiAlias = lang === 'svg' ? 'xml' : lang === 'htm' ? 'html' : undefined;
-  if (shikiAlias === undefined) return children;
-  return rewriteFenceLang(React, children, lang, shikiAlias, 3);
-}
 
 /** Derive a concise human-readable title from fence metadata or `<title>` tag. */
 function deriveArtifactTitle(lang: string, code: string, meta?: string): string {
@@ -80,17 +41,27 @@ export function createFenceLayerComponent(env: ClientEnv) {
   const h = React.createElement;
   const HtmlSandbox = createHtmlSandboxComponent(env);
   const SvgViewer = createSvgViewerComponent(env);
+  const HighlightedCodeView = createHighlightedCodeViewComponent(env);
 
   return function VisualFenceLayer(props: FenceSlotProps): unknown {
     const isSvg = props.lang === 'svg';
     const [view, setView] = React.useState<'preview' | 'code'>(config.defaultView);
     const [mountedPreview, setMountedPreview] = React.useState<boolean>(config.defaultView === 'preview');
     const [mountedCode, setMountedCode] = React.useState<boolean>(config.defaultView === 'code');
+    const [wrapped, setWrapped] = React.useState<boolean>(true);
+    const [copied, setCopied] = React.useState<boolean>(false);
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
+    const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const instanceIdRef = React.useRef<string | null>(null);
     if (instanceIdRef.current === null) {
       instanceIdRef.current = `fence-${++fenceInstanceSeq}`;
     }
+
+    React.useEffect(() => {
+      return () => {
+        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+      };
+    }, []);
 
     const selectView = (next: 'preview' | 'code'): void => {
       if (next === 'preview' && !mountedPreview) setMountedPreview(true);
@@ -98,11 +69,9 @@ export function createFenceLayerComponent(env: ClientEnv) {
       setView(next);
     };
 
-    const highlightedChildren = resolveHighlightedCodeChildren(React, props.lang, props.children);
-
     // Never mount sandboxes while the assistant is still streaming tokens.
     if (props.streaming) {
-      return highlightedChildren ?? null;
+      return props.children ?? null;
     }
 
     const oversize = utf8ByteLength(props.code) > config.maxContentBytes;
@@ -111,7 +80,7 @@ export function createFenceLayerComponent(env: ClientEnv) {
         'div',
         { className: 'dshr-card', 'data-dshr-oversize': 'true' },
         h('div', { className: 'dshr-notice' }, t('oversizeNotice')),
-        h('div', { className: 'dshr-code-wrap' }, highlightedChildren),
+        h('div', { className: 'dshr-code-wrap' }, props.children),
       );
     }
 
@@ -122,6 +91,18 @@ export function createFenceLayerComponent(env: ClientEnv) {
       const ext = isSvg ? 'svg' : 'html';
       const mime = isSvg ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
       downloadTextFile(`preview.${ext}`, props.code, mime);
+    };
+
+    const handleCopy = (): void => {
+      void copyTextToClipboard(props.code).then((ok) => {
+        if (!ok) return;
+        setCopied(true);
+        if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          setCopied(false);
+          copyTimerRef.current = null;
+        }, 1200);
+      });
     };
 
     const handleOpen = (destination: 'sidebar' | 'modal'): void => {
@@ -176,6 +157,31 @@ export function createFenceLayerComponent(env: ClientEnv) {
         h(
           'div',
           { className: 'dshr-actions' },
+          view === 'code'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dshr-icon-btn',
+                  title: t('wrap'),
+                  'aria-label': t('wrap'),
+                  'aria-pressed': wrapped,
+                  onClick: () => setWrapped((prev) => !prev),
+                },
+                renderIcon(React, 'wrap', 14),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dshr-icon-btn',
+              title: copied ? t('copied') : t('copy'),
+              'aria-label': copied ? t('copied') : t('copy'),
+              onClick: handleCopy,
+            },
+            renderIcon(React, copied ? 'check' : 'copy', 14),
+          ),
           config.enableWorkbench
             ? h(
                 'button',
@@ -223,7 +229,12 @@ export function createFenceLayerComponent(env: ClientEnv) {
                 className: 'dshr-code-wrap',
                 style: view === 'code' ? undefined : { display: 'none' },
               },
-              highlightedChildren,
+              h(HighlightedCodeView, {
+                code: props.code,
+                lang: kind,
+                wrapped,
+                maxHeight: config.inlineMaxHeight,
+              }),
             )
           : null,
         mountedPreview

@@ -156,7 +156,7 @@ function createApply(hostRequire: RequireFn) {
       openArtifact,
     };
 
-    // 5. Register Markdown fence HOC layers (`html`, `htm`, `svg`).
+    // 5. Register Markdown fence HOC layers (`html`, `svg`).
     if (config.enableFencePreview && config.fenceLanguages.length > 0) {
       const FenceLayer = createFenceLayerComponent(env);
       for (const lang of config.fenceLanguages) {

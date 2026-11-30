@@ -5,7 +5,7 @@
 ## 功能特性（Phase 1）
 
 - **对话流 Fence 可视化渲染（`conversation.chat.markdown.fence`）**：
-  - 支持 `html` / `htm` 与 `svg` 代码块，流式输出阶段保持原生代码高亮（零闪烁），完成后切换为可视化预览卡片（支持「预览 / 源码 / 下载 / 全屏 / 侧栏打开」）；
+  - 支持 `html` 与 `svg` 代码块，流式输出阶段保持原生代码高亮（零闪烁），完成后切换为可视化预览卡片（支持「预览 / 源码 / 复制 / 下载 / 全屏 / 侧栏打开」）；
   - **HTML 交互沙箱**：直接在隔离的不透明沙箱（`Blob URL` + `<iframe sandbox="allow-scripts">`，严禁 `allow-same-origin`）中运行，具备内容高度自动贴合、宿主浅/深色主题同步与全局 LRU 休眠回收；
   - **SVG 静态矢量查看器**：自动补全缺失的 `xmlns="http://www.w3.org/2000/svg"` 并剥离脚本，通过 `Blob URL` 在 `<img>` 上下文静态渲染，支持 25%–400% 缩放、适应宽度与透明棋盘格切换。
 - **右侧边栏 Artifact 工作台与全屏降级**：
@@ -24,7 +24,7 @@
       name: '@aqian0/dsh-renderer'
       config:
         enableFencePreview: true
-        fenceLanguages: [html, htm, svg]
+        fenceLanguages: [html, svg]
         defaultView: preview # preview | code
         allowExternalResources: false
         enableWorkbench: true

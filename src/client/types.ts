@@ -16,8 +16,6 @@ import type { LocaleKey } from './locales.ts';
 export interface ReactRuntime {
   readonly Fragment: unknown;
   createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown;
-  isValidElement?(value: unknown): value is { readonly type: unknown; readonly props?: Record<string, unknown> };
-  cloneElement?(element: unknown, props?: Record<string, unknown> | null): unknown;
   useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void];
   useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
   useMemo<T>(factory: () => T, deps: readonly unknown[]): T;

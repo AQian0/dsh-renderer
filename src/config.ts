@@ -18,7 +18,7 @@ import {
 export { DEFAULT_RENDERER_CONFIG, RENDERER_CONFIG_GLOBAL, SUPPORTED_FENCE_LANGUAGES, normalizeClientConfig };
 export type { DefaultViewMode, FenceLanguage, RendererPluginConfig };
 
-const FenceLanguageSchema = z.union([z.const('html'), z.const('htm'), z.const('svg')]);
+const FenceLanguageSchema = z.union([z.const('html'), z.const('svg')]);
 
 /** Configuration schema of the `renderer` bundle entry. */
 export const Config = z.object({

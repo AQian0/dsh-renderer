@@ -8,7 +8,7 @@
  */
 
 /** Supported Markdown fence languages rendered by Phase 1 of `@aqian0/dsh-renderer`. */
-export const SUPPORTED_FENCE_LANGUAGES = ['html', 'htm', 'svg'] as const;
+export const SUPPORTED_FENCE_LANGUAGES = ['html', 'svg'] as const;
 
 /** Lowercased fence language key supported by the built-in fence renderers. */
 export type FenceLanguage = (typeof SUPPORTED_FENCE_LANGUAGES)[number];

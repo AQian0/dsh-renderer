@@ -553,7 +553,7 @@ test('the client bundle survives re-execution as a classic script without leakin
     .filter((entry) => entry['name'] === 'conversation.chat.markdown.fence')
     .map((entry) => entry['key'])
     .sort();
-  assert.deepEqual(fenceKeys, ['htm', 'html', 'svg']);
+  assert.deepEqual(fenceKeys, ['html', 'svg']);
   assert.ok(registeredSlots.some((entry) => entry['name'] === 'shell.overlay'));
   assert.ok(registeredSlots.some((entry) => entry['name'] === 'conversation.chat.turnTail'));
   assert.ok(registeredSlots.some((entry) => entry['name'] === 'sidebar.right.pane.tab'));

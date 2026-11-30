@@ -7,7 +7,17 @@
 import type { ReactRuntime } from './types.ts';
 
 /** Supported icon names rendered inside toolbar and floating controls. */
-export type IconName = 'sidebar' | 'expand' | 'download' | 'close' | 'zoomIn' | 'zoomOut' | 'grid';
+export type IconName =
+  | 'sidebar'
+  | 'expand'
+  | 'download'
+  | 'close'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'grid'
+  | 'copy'
+  | 'check'
+  | 'wrap';
 
 /** Render a crisp 14x14 outline icon inheriting `currentColor`. */
 export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unknown {
@@ -51,6 +61,21 @@ export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unkn
         h('rect', { x: 9.3, y: 2.5, width: 4.2, height: 4.2, rx: 0.7 }),
         h('rect', { x: 2.5, y: 9.3, width: 4.2, height: 4.2, rx: 0.7 }),
         h('rect', { x: 9.3, y: 9.3, width: 4.2, height: 4.2, rx: 0.7 }),
+      );
+    case 'copy':
+      return h(
+        'svg',
+        svgProps,
+        h('rect', { x: 5.2, y: 5.2, width: 8.2, height: 8.2, rx: 1.6 }),
+        h('path', { d: 'M10.8 5.2V3.8A1.3 1.3 0 0 0 9.5 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.7a1.3 1.3 0 0 0 1.3 1.3h1.4' }),
+      );
+    case 'check':
+      return h('svg', svgProps, h('path', { d: 'M3.5 8.5l3 3 6-6.5' }));
+    case 'wrap':
+      return h(
+        'svg',
+        svgProps,
+        h('path', { d: 'M2.5 4h11M2.5 8h8a2 2 0 0 1 0 4H8.5M10 10.5L8.5 12l1.5 1.5M2.5 12h3' }),
       );
   }
 }

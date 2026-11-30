@@ -175,6 +175,73 @@ export const RENDERER_STYLES = `
   box-shadow: none !important;
 }
 
+.dshr-code-scroll {
+  overflow: auto;
+  background: var(--shiki-background, var(--dsw-alias-markdown-code-block, #f9fafb));
+}
+
+.dshr-code-pre {
+  margin: 0 !important;
+  padding: 14px 16px;
+  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--shiki-foreground, var(--dsw-alias-label-primary, inherit));
+  background: transparent;
+  overflow: visible;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  tab-size: 2;
+}
+
+.dshr-code-scroll[data-wrap="true"] .dshr-code-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dshr-code-inner {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+}
+
+.dshr-tok-tag {
+  color: var(--shiki-token-string, #2f9e44);
+}
+
+.dshr-tok-attr {
+  color: var(--shiki-token-function, #6741d9);
+}
+
+.dshr-tok-string {
+  color: var(--shiki-token-constant, #1c7ed6);
+}
+
+.dshr-tok-keyword {
+  color: var(--shiki-token-keyword, #d6336c);
+}
+
+.dshr-tok-function {
+  color: var(--shiki-token-function, #6741d9);
+}
+
+.dshr-tok-number {
+  color: var(--shiki-token-constant, #1c7ed6);
+}
+
+.dshr-tok-comment {
+  color: var(--shiki-token-comment, #868e96);
+  font-style: italic;
+}
+
+.dshr-tok-punctuation {
+  color: var(--shiki-token-punctuation, #495057);
+}
+
 .dshr-frame-host {
   position: relative;
   width: 100%;
@@ -326,19 +393,6 @@ export const RENDERER_STYLES = `
   display: flex;
   flex-direction: column;
   background: var(--dsw-alias-bg-base, #ffffff);
-}
-
-.dshr-workbench-code {
-  margin: 0;
-  padding: 16px;
-  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-primary, inherit);
-  background: var(--dsw-alias-markdown-code-block, #f9fafb);
-  flex: 1 1 auto;
 }
 
 .dshr-modal-backdrop {
