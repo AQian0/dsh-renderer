@@ -16,9 +16,6 @@ export type FenceLanguage = (typeof SUPPORTED_FENCE_LANGUAGES)[number];
 /** Initial presentation mode for a settled visual code fence. */
 export type DefaultViewMode = 'preview' | 'code';
 
-/** Script execution policy for HTML sandboxes. */
-export type HtmlInteractiveMode = 'off' | 'click-to-run' | 'auto';
-
 /** Global property name written by the Host `webserver/index-inject` hook and read by the Client. */
 export const RENDERER_CONFIG_GLOBAL = '__DSH_RENDERER_CONFIG__';
 
@@ -30,9 +27,7 @@ export interface RendererPluginConfig {
   readonly fenceLanguages: readonly FenceLanguage[];
   /** Initial tab shown for a settled visual fence (`preview` or `code`). */
   readonly defaultView: DefaultViewMode;
-  /** Interactive HTML execution policy (`off`, `click-to-run`, or `auto`). */
-  readonly htmlInteractiveMode: HtmlInteractiveMode;
-  /** Whether interactive or static HTML sandboxes may fetch external HTTPS resources. */
+  /** Whether HTML sandboxes may fetch external HTTPS resources. */
   readonly allowExternalResources: boolean;
   /** Enable opening visual artifacts in the right Sidebar workbench (falls back to a modal). */
   readonly enableWorkbench: boolean;
@@ -53,7 +48,6 @@ export const DEFAULT_RENDERER_CONFIG: RendererPluginConfig = Object.freeze({
   enableFencePreview: true,
   fenceLanguages: Object.freeze([...SUPPORTED_FENCE_LANGUAGES]),
   defaultView: 'preview',
-  htmlInteractiveMode: 'click-to-run',
   allowExternalResources: false,
   enableWorkbench: true,
   enableTurnMediaFallback: true,
@@ -88,10 +82,6 @@ export function normalizeClientConfig(raw: unknown): RendererPluginConfig {
   }
 
   const defaultView: DefaultViewMode = input['defaultView'] === 'code' ? 'code' : 'preview';
-  const htmlInteractiveMode: HtmlInteractiveMode =
-    input['htmlInteractiveMode'] === 'off' || input['htmlInteractiveMode'] === 'auto'
-      ? input['htmlInteractiveMode']
-      : 'click-to-run';
 
   const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {
     if (typeof value !== 'number' || !Number.isInteger(value)) return fallback;
@@ -105,7 +95,6 @@ export function normalizeClientConfig(raw: unknown): RendererPluginConfig {
         : DEFAULT_RENDERER_CONFIG.enableFencePreview,
     fenceLanguages,
     defaultView,
-    htmlInteractiveMode,
     allowExternalResources:
       typeof input['allowExternalResources'] === 'boolean'
         ? input['allowExternalResources']

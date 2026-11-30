@@ -23,7 +23,6 @@ import {
   resolveConfig,
   type DefaultViewMode,
   type FenceLanguage,
-  type HtmlInteractiveMode,
   type RendererPluginConfig,
 } from './config.ts';
 import {
@@ -47,7 +46,7 @@ export {
   normalizeClientConfig,
   resolveConfig,
 };
-export type { DefaultViewMode, FenceLanguage, HtmlInteractiveMode, RendererPluginConfig };
+export type { DefaultViewMode, FenceLanguage, RendererPluginConfig };
 
 /** Minimal structural view of Cordis event/service hooks not declared in `@deepseek-ai/cordis`. */
 interface HostExtensionContext {

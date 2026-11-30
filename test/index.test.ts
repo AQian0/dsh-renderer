@@ -31,14 +31,12 @@ test('resolveConfig deduplicates fenceLanguages and validates bounds', () => {
   const resolved = resolveConfig({
     fenceLanguages: ['svg', 'html', 'svg'],
     defaultView: 'code',
-    htmlInteractiveMode: 'auto',
     allowExternalResources: true,
     inlineMaxHeight: 640,
     maxActiveSandboxes: 10,
   });
   assert.deepEqual(resolved.fenceLanguages, ['svg', 'html']);
   assert.equal(resolved.defaultView, 'code');
-  assert.equal(resolved.htmlInteractiveMode, 'auto');
   assert.equal(resolved.allowExternalResources, true);
   assert.equal(resolved.inlineMaxHeight, 640);
   assert.equal(resolved.maxActiveSandboxes, 10);
@@ -55,7 +53,6 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
     enableFencePreview: false,
     fenceLanguages: ['html', 'evil', 'html', 'svg'],
     defaultView: 'code',
-    htmlInteractiveMode: 'off',
     allowExternalResources: true,
     enableWorkbench: false,
     enableTurnMediaFallback: false,
@@ -67,7 +64,6 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
   assert.equal(normalized.enableFencePreview, false);
   assert.deepEqual(normalized.fenceLanguages, ['html', 'svg']);
   assert.equal(normalized.defaultView, 'code');
-  assert.equal(normalized.htmlInteractiveMode, 'off');
   assert.equal(normalized.allowExternalResources, true);
   assert.equal(normalized.enableWorkbench, false);
   assert.equal(normalized.enableTurnMediaFallback, false);
@@ -79,7 +75,7 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
 
 test('apply injects normalized config into webserver/index-inject table', () => {
   const ctx = new Context();
-  apply(ctx, { htmlInteractiveMode: 'off', inlineMaxHeight: 360 });
+  apply(ctx, { allowExternalResources: true, inlineMaxHeight: 360 });
 
   const table: Array<{ kind: string; name: string; value: unknown }> = [];
   (ctx as unknown as { emit(event: string, ...args: unknown[]): void }).emit('webserver/index-inject', table, {});
@@ -88,7 +84,7 @@ test('apply injects normalized config into webserver/index-inject table', () => 
   assert.equal(table[0]?.kind, 'global');
   assert.equal(table[0]?.name, RENDERER_CONFIG_GLOBAL);
   const injected = table[0]?.value as typeof DEFAULT_RENDERER_CONFIG;
-  assert.equal(injected.htmlInteractiveMode, 'off');
+  assert.equal(injected.allowExternalResources, true);
   assert.equal(injected.inlineMaxHeight, 360);
 });
 

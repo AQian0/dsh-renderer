@@ -28,7 +28,7 @@ function useArtifactStoreTick(env: ClientEnv): number {
 
 /** Shared body used inside both the right-Sidebar tab and the fullscreen modal. */
 function createArtifactViewComponent(env: ClientEnv) {
-  const { React, config, t, artifacts } = env;
+  const { React, t } = env;
   const h = React.createElement;
   const HtmlSandbox = createHtmlSandboxComponent(env);
   const SvgViewer = createSvgViewerComponent(env);
@@ -52,7 +52,6 @@ function createArtifactViewComponent(env: ClientEnv) {
 
     const record = props.record;
     const isSvg = record.kind === 'svg';
-    const canToggleInteractive = !isSvg && config.htmlInteractiveMode !== 'off';
 
     return h(
       'div',
@@ -92,35 +91,10 @@ function createArtifactViewComponent(env: ClientEnv) {
               t('code'),
             ),
           ),
-          !isSvg && view === 'preview'
-            ? h(
-                'span',
-                { className: 'dshr-status' },
-                h('span', { className: 'dshr-status-dot', 'data-active': record.interactive ? 'true' : 'false' }),
-                record.interactive ? t('interactiveBadge') : t('staticBadge'),
-              )
-            : null,
         ),
         h(
           'div',
           { className: 'dshr-actions' },
-          canToggleInteractive && view === 'preview'
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dshr-pill-btn',
-                  'data-active': record.interactive ? 'true' : 'false',
-                  title: record.interactive ? t('disableInteractive') : t('enableInteractive'),
-                  onClick: () => {
-                    setRuntimeError(null);
-                    artifacts.setInteractive(record.id, !record.interactive);
-                  },
-                },
-                renderIcon(React, record.interactive ? 'pause' : 'play', 12),
-                record.interactive ? t('disableInteractive') : t('enableInteractive'),
-              )
-            : null,
           h(
             'button',
             {
@@ -177,7 +151,6 @@ function createArtifactViewComponent(env: ClientEnv) {
             : h(HtmlSandbox, {
                 sandboxId: `workbench-${record.id}`,
                 code: record.code,
-                interactive: record.interactive,
                 maxHeight: 2000,
                 fillHeight: true,
                 visible: view === 'preview',

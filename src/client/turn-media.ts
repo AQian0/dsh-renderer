@@ -109,7 +109,6 @@ export function createTurnMediaComponent(env: ClientEnv) {
           kind: 'svg',
           title: item.alt,
           code: item.source,
-          interactive: false,
           sessionId: props.sessionId,
           destination: config.enableWorkbench ? 'sidebar' : 'modal',
         });

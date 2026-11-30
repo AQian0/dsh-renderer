@@ -7,7 +7,7 @@
 import type { ReactRuntime } from './types.ts';
 
 /** Supported icon names rendered inside toolbar and floating controls. */
-export type IconName = 'play' | 'pause' | 'sidebar' | 'expand' | 'download' | 'close' | 'zoomIn' | 'zoomOut' | 'grid';
+export type IconName = 'sidebar' | 'expand' | 'download' | 'close' | 'zoomIn' | 'zoomOut' | 'grid';
 
 /** Render a crisp 14x14 outline icon inheriting `currentColor`. */
 export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unknown {
@@ -26,15 +26,6 @@ export function renderIcon(React: ReactRuntime, name: IconName, size = 14): unkn
   };
 
   switch (name) {
-    case 'play':
-      return h('svg', svgProps, h('path', { d: 'M5.2 3.4l7.4 4.6-7.4 4.6V3.4z' }));
-    case 'pause':
-      return h(
-        'svg',
-        svgProps,
-        h('rect', { x: 4, y: 3.5, width: 2.6, height: 9, rx: 0.8 }),
-        h('rect', { x: 9.4, y: 3.5, width: 2.6, height: 9, rx: 0.8 }),
-      );
     case 'sidebar':
       return h(
         'svg',

@@ -12,12 +12,11 @@ import {
   normalizeClientConfig,
   type DefaultViewMode,
   type FenceLanguage,
-  type HtmlInteractiveMode,
   type RendererPluginConfig,
 } from './shared/config-defaults.ts';
 
 export { DEFAULT_RENDERER_CONFIG, RENDERER_CONFIG_GLOBAL, SUPPORTED_FENCE_LANGUAGES, normalizeClientConfig };
-export type { DefaultViewMode, FenceLanguage, HtmlInteractiveMode, RendererPluginConfig };
+export type { DefaultViewMode, FenceLanguage, RendererPluginConfig };
 
 const FenceLanguageSchema = z.union([z.const('html'), z.const('htm'), z.const('svg')]);
 
@@ -35,10 +34,6 @@ export const Config = z.object({
     .union([z.const('preview'), z.const('code')])
     .default(DEFAULT_RENDERER_CONFIG.defaultView)
     .description('Initial view shown once a visual code fence finishes streaming.'),
-  htmlInteractiveMode: z
-    .union([z.const('off'), z.const('click-to-run'), z.const('auto')])
-    .default(DEFAULT_RENDERER_CONFIG.htmlInteractiveMode)
-    .description('Script execution policy for HTML previews inside opaque sandboxed iframes.'),
   allowExternalResources: z
     .boolean()
     .default(DEFAULT_RENDERER_CONFIG.allowExternalResources)
@@ -72,7 +67,7 @@ export const Config = z.object({
     .min(1)
     .max(32)
     .default(DEFAULT_RENDERER_CONFIG.maxActiveSandboxes)
-    .description('Maximum number of concurrently active interactive iframe sandboxes before LRU sleep.'),
+    .description('Maximum number of concurrently active HTML iframe sandboxes before LRU sleep.'),
 });
 
 /**

@@ -76,28 +76,25 @@ test('ArtifactStore manages records, address parsing, modal state, and LRU evict
     notifications += 1;
   });
 
-  const a1 = store.put({ kind: 'html', title: 'Demo 1', code: '<p>1</p>', interactive: false });
+  const a1 = store.put({ kind: 'html', title: 'Demo 1', code: '<p>1</p>' });
   assert.equal(a1.address, artifactAddressFor(a1.id));
   assert.equal(parseArtifactAddress(a1.address), a1.id);
   assert.equal(parseArtifactAddress('dsh-resource://file/a.html'), null);
   assert.equal(store.getByAddress(a1.address)?.title, 'Demo 1');
-
-  store.setInteractive(a1.id, true);
-  assert.equal(store.get(a1.id)?.interactive, true);
 
   store.openModal(a1.id);
   assert.equal(store.getModalArtifact()?.id, a1.id);
   store.closeModal();
   assert.equal(store.getModalArtifact(), undefined);
 
-  const a2 = store.put({ kind: 'svg', title: 'Demo 2', code: '<svg/>', interactive: false });
-  const a3 = store.put({ kind: 'html', title: 'Demo 3', code: '<p>3</p>', interactive: false });
+  const a2 = store.put({ kind: 'svg', title: 'Demo 2', code: '<svg/>' });
+  const a3 = store.put({ kind: 'html', title: 'Demo 3', code: '<p>3</p>' });
   assert.equal(store.get(a1.id), undefined, 'oldest artifact is evicted past capacity');
   assert.equal(store.get(a2.id)?.title, 'Demo 2');
   assert.equal(store.get(a3.id)?.title, 'Demo 3');
 
   unsub();
-  assert.ok(notifications >= 6);
+  assert.ok(notifications >= 5);
   store.clear();
   assert.equal(store.get(a3.id), undefined);
 });

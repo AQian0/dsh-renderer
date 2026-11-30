@@ -133,7 +133,6 @@ export interface ClientEnv {
     readonly kind: 'html' | 'svg';
     readonly title: string;
     readonly code: string;
-    readonly interactive: boolean;
     readonly sessionId?: string | undefined;
     readonly destination?: 'sidebar' | 'float' | 'modal';
   }) => void;

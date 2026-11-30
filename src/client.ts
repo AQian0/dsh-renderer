@@ -126,7 +126,6 @@ function createApply(hostRequire: RequireFn) {
         kind: input.kind,
         title: input.title,
         code: input.code,
-        interactive: input.interactive,
         sessionId: input.sessionId,
       });
 

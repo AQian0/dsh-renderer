@@ -127,7 +127,6 @@ export interface ArtifactRecord {
   readonly kind: 'html' | 'svg';
   readonly title: string;
   readonly code: string;
-  readonly interactive: boolean;
   readonly sessionId?: string | undefined;
 }
 
@@ -172,7 +171,6 @@ export class ArtifactStore {
     readonly kind: 'html' | 'svg';
     readonly title: string;
     readonly code: string;
-    readonly interactive: boolean;
     readonly sessionId?: string | undefined;
   }): ArtifactRecord {
     const id = input.id ?? `a-${++this.seq}`;
@@ -182,7 +180,6 @@ export class ArtifactStore {
       kind: input.kind,
       title: input.title,
       code: input.code,
-      interactive: input.interactive,
       sessionId: input.sessionId,
     };
     if (this.records.has(id)) {
@@ -197,16 +194,6 @@ export class ArtifactStore {
     this.records.set(id, record);
     this.emit();
     return record;
-  }
-
-  /** Update interactive mode for one stored artifact. */
-  setInteractive(id: string, interactive: boolean): ArtifactRecord | undefined {
-    const current = this.records.get(id);
-    if (current === undefined) return undefined;
-    const next: ArtifactRecord = { ...current, interactive };
-    this.records.set(id, next);
-    this.emit();
-    return next;
   }
 
   /** Look up one artifact by id. */

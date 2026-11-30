@@ -5,7 +5,7 @@
  * - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
  * - Root element has `margin: 0` and inherits DSH's 16px card radius and hairline border.
  * - Header combines subtle monospace language label, segmented Preview/Code switch,
- *   soft DeepSeek-blue interactive toggle pill, and borderless ghost icon buttons.
+ *   and borderless ghost icon buttons (workbench, fullscreen, download).
  *
  * @module dsh-renderer/client/fence-layer
  */
@@ -44,7 +44,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
     const [view, setView] = React.useState<'preview' | 'code'>(config.defaultView);
     const [mountedPreview, setMountedPreview] = React.useState<boolean>(config.defaultView === 'preview');
     const [mountedCode, setMountedCode] = React.useState<boolean>(config.defaultView === 'code');
-    const [interactive, setInteractive] = React.useState<boolean>(!isSvg && config.htmlInteractiveMode === 'auto');
     const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
     const instanceIdRef = React.useRef<string | null>(null);
     if (instanceIdRef.current === null) {
@@ -74,7 +73,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
 
     const kind: 'html' | 'svg' = isSvg ? 'svg' : 'html';
     const title = deriveArtifactTitle(props.lang, props.code, props.meta);
-    const canToggleInteractive = !isSvg && config.htmlInteractiveMode !== 'off';
 
     const handleDownload = (): void => {
       const ext = isSvg ? 'svg' : 'html';
@@ -87,7 +85,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
         kind,
         title,
         code: props.code,
-        interactive: !isSvg && interactive,
         sessionId: props.sessionId,
         destination,
       });
@@ -131,35 +128,10 @@ export function createFenceLayerComponent(env: ClientEnv) {
               t('code'),
             ),
           ),
-          !isSvg && view === 'preview'
-            ? h(
-                'span',
-                { className: 'dshr-status' },
-                h('span', { className: 'dshr-status-dot', 'data-active': interactive ? 'true' : 'false' }),
-                interactive ? t('interactiveBadge') : t('staticBadge'),
-              )
-            : null,
         ),
         h(
           'div',
           { className: 'dshr-actions' },
-          canToggleInteractive && view === 'preview'
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dshr-pill-btn',
-                  'data-active': interactive ? 'true' : 'false',
-                  title: interactive ? t('disableInteractive') : t('enableInteractive'),
-                  onClick: () => {
-                    setRuntimeError(null);
-                    setInteractive((prev) => !prev);
-                  },
-                },
-                renderIcon(React, interactive ? 'pause' : 'play', 12),
-                interactive ? t('disableInteractive') : t('enableInteractive'),
-              )
-            : null,
           config.enableWorkbench
             ? h(
                 'button',
@@ -222,7 +194,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
                 : h(HtmlSandbox, {
                     sandboxId: instanceIdRef.current,
                     code: props.code,
-                    interactive,
                     maxHeight: config.inlineMaxHeight,
                     visible: view === 'preview',
                     onRuntimeError: setRuntimeError,
