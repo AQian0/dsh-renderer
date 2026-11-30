@@ -26,6 +26,12 @@ import {
   type RendererPluginConfig,
 } from './config.ts';
 import {
+  ARTIFACT_PROMPT_SECTION,
+  createRenderArtifactToolDefinition,
+  type HostSystemPromptService,
+  type HostToolsService,
+} from './host/artifact-tool.ts';
+import {
   bridgeToolResultDataImages,
   type HostAttachmentsService,
   type PostToolAcceptDecision,
@@ -52,6 +58,8 @@ export type { DefaultViewMode, FenceLanguage, RendererPluginConfig };
 interface HostExtensionContext {
   on(event: string, listener: (...args: unknown[]) => unknown): () => void;
   get?(name: string): unknown;
+  inject?(deps: readonly string[], callback: (ctx: HostExtensionContext) => void): unknown;
+  effect?(body: () => (() => void) | void, label?: string): () => void;
 }
 
 /** Structured index injection row consumed by `@deepseek-ai/dsh-host-webserver`. */
@@ -81,6 +89,37 @@ export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}):
     };
     (rawTable as GlobalIndexInjectionRow[]).push(row);
   });
+
+  // Register first-class `render_artifact` tool and system-prompt guidance when Host services exist.
+  if (resolved.enableArtifactTool) {
+    const toolDef = createRenderArtifactToolDefinition({ maxContentBytes: resolved.maxContentBytes });
+    const registerOnTools = (target: HostExtensionContext): void => {
+      const tools = target.get?.('tools') as HostToolsService | undefined;
+      if (tools === undefined || typeof tools.register !== 'function') return;
+      if (typeof target.effect === 'function') {
+        target.effect(() => tools.register(toolDef), 'dsh-renderer: render_artifact tool');
+      } else {
+        tools.register(toolDef);
+      }
+    };
+    const registerPrompt = (target: HostExtensionContext): void => {
+      const prompt = target.get?.('systemPrompt') as HostSystemPromptService | undefined;
+      if (prompt === undefined || typeof prompt.section !== 'function') return;
+      if (typeof target.effect === 'function') {
+        target.effect(() => prompt.section(ARTIFACT_PROMPT_SECTION), 'dsh-renderer: artifact prompt section');
+      } else {
+        prompt.section(ARTIFACT_PROMPT_SECTION);
+      }
+    };
+
+    if (typeof ext.inject === 'function') {
+      ext.inject(['tools'], registerOnTools);
+      ext.inject(['systemPrompt'], registerPrompt);
+    } else {
+      registerOnTools(ext);
+      registerPrompt(ext);
+    }
+  }
 
   // Optional tool output image bridge: stays inactive unless explicitly enabled.
   if (resolved.bridgeToolDataImages) {

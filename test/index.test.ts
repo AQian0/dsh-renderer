@@ -15,6 +15,12 @@ import {
   normalizeClientConfig,
   resolveConfig,
 } from '../src/index.ts';
+import {
+  ARTIFACT_PROMPT_SECTION_NAME,
+  ARTIFACT_TOOL_NAME,
+  createRenderArtifactToolDefinition,
+  type RenderArtifactOutput,
+} from '../src/host/artifact-tool.ts';
 import { bridgeToolResultDataImages, type HostAttachmentsService } from '../src/host/media-bridge.ts';
 
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -56,6 +62,8 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
     allowExternalResources: true,
     enableWorkbench: false,
     complexContentToSidebar: false,
+    enableArtifactTool: false,
+    autoOpenArtifact: true,
     enableTurnMediaFallback: false,
     bridgeToolDataImages: true,
     maxContentBytes: 999_999_999,
@@ -68,6 +76,8 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
   assert.equal(normalized.allowExternalResources, true);
   assert.equal(normalized.enableWorkbench, false);
   assert.equal(normalized.complexContentToSidebar, false);
+  assert.equal(normalized.enableArtifactTool, false);
+  assert.equal(normalized.autoOpenArtifact, true);
   assert.equal(normalized.enableTurnMediaFallback, false);
   assert.equal(normalized.bridgeToolDataImages, true);
   assert.equal(normalized.maxContentBytes, 16_777_216);
@@ -196,4 +206,83 @@ test('apply activates tools/post-execute bridge only when bridgeToolDataImages i
   assert.equal(outcome.content?.length, 2);
   assert.equal(outcome.content?.[1]?.type, 'image');
   assert.equal(saved.length, 1);
+});
+
+test('createRenderArtifactToolDefinition validates inputs and returns deterministic artifact metadata', async () => {
+  const def = createRenderArtifactToolDefinition({ maxContentBytes: 1024 });
+  assert.equal(def['name'], ARTIFACT_TOOL_NAME);
+
+  const execute = def['execute'] as (args: unknown, exec?: { signal?: AbortSignal }) => Promise<RenderArtifactOutput>;
+  const output = def['output'] as { render(args: unknown, value: RenderArtifactOutput): Array<{ text: string }> };
+
+  const res = await execute({
+    title: 'Solar System Demo',
+    kind: 'html',
+    content: '<!doctype html><html><body><h1>Solar</h1></body></html>',
+  });
+  assert.equal(res.title, 'Solar System Demo');
+  assert.equal(res.kind, 'html');
+  assert.equal(res.lang, 'html');
+  assert.equal(res.lines, 1);
+  assert.match(res.artifactId, /^html-/);
+
+  const rendered = output.render({}, res);
+  assert.match(rendered[0]?.text ?? '', /Solar System Demo/);
+
+  await assert.rejects(() => execute({ title: '', kind: 'html', content: '<p>x</p>' }), /title/);
+  await assert.rejects(() => execute({ title: 'Bad', kind: 'pdf', content: 'x' }), /kind/);
+  await assert.rejects(() => execute({ title: 'Big', kind: 'code', content: 'x'.repeat(2000) }), /maxContentBytes/);
+
+  const ac = new AbortController();
+  ac.abort(new Error('cancelled'));
+  await assert.rejects(
+    () => execute({ title: 'A', kind: 'html', content: '<p>a</p>' }, { signal: ac.signal }),
+    /cancelled/,
+  );
+});
+
+test('apply registers render_artifact tool and prompt section when Host services exist', async () => {
+  const registeredTools: Array<Record<string, unknown>> = [];
+  const registeredSections: Array<Record<string, unknown>> = [];
+  let disposedCount = 0;
+
+  const ctx = new Context();
+  (ctx as unknown as { provide(name: string, value: unknown): void }).provide('tools', {
+    register: (def: Record<string, unknown>) => {
+      registeredTools.push(def);
+      return () => {
+        disposedCount += 1;
+      };
+    },
+  });
+  (ctx as unknown as { provide(name: string, value: unknown): void }).provide('systemPrompt', {
+    section: (sec: Record<string, unknown>) => {
+      registeredSections.push(sec);
+      return () => {
+        disposedCount += 1;
+      };
+    },
+  });
+
+  apply(ctx, { enableArtifactTool: true });
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  assert.equal(registeredTools.length, 1);
+  assert.equal(registeredTools[0]?.['name'], ARTIFACT_TOOL_NAME);
+  assert.equal(registeredSections.length, 1);
+  assert.equal(registeredSections[0]?.['name'], ARTIFACT_PROMPT_SECTION_NAME);
+  await ctx.fiber.dispose();
+  assert.equal(disposedCount, 2);
+
+  const disabledCtx = new Context();
+  let disabledCalls = 0;
+  (disabledCtx as unknown as { provide(name: string, value: unknown): void }).provide('tools', {
+    register: () => {
+      disabledCalls += 1;
+      return () => {};
+    },
+  });
+  apply(disabledCtx, { enableArtifactTool: false });
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  assert.equal(disabledCalls, 0);
+  await disabledCtx.fiber.dispose();
 });

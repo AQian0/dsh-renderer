@@ -15,6 +15,7 @@ import {
   fileExtensionForFence,
   formatByteSize,
   formatFenceLanguageLabel,
+  shouldCollapseWhileStreaming,
 } from '../src/shared/content-complexity.ts';
 
 test('analyzeHtmlComplexity keeps lightweight HTML snippets inline and moves complex apps to Sidebar', () => {
@@ -170,4 +171,17 @@ test('formatting helpers and deterministic artifact IDs stay stable and distinct
   assert.equal(id1, id2);
   assert.notEqual(id1, id3);
   assert.match(id1, /^ts-[0-9a-f]{16}-[0-9a-z]+$/);
+});
+
+test('shouldCollapseWhileStreaming collapses full HTML, large SVG, and meta-tagged fences mid-stream', () => {
+  assert.equal(shouldCollapseWhileStreaming('html', '<div>Hello'), false);
+  assert.equal(shouldCollapseWhileStreaming('html', '<!doctype html>\n<html><head><title>App'), true);
+  assert.equal(shouldCollapseWhileStreaming('html', '<!doctype html><html>', 'inline'), false);
+
+  assert.equal(shouldCollapseWhileStreaming('svg', '<svg viewBox="0 0 36 36"><rect'), false);
+  assert.equal(shouldCollapseWhileStreaming('svg', '<svg viewBox="0 0 1200 720"><title>Arch'), true);
+
+  assert.equal(shouldCollapseWhileStreaming('ts', 'export const a = 1;'), false);
+  assert.equal(shouldCollapseWhileStreaming('ts', 'export const a = 1;', 'sidebar'), true);
+  assert.equal(shouldCollapseWhileStreaming('math', 'x^2 + y^2 = z^2'), false);
 });

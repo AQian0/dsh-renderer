@@ -674,6 +674,41 @@ export function analyzeFenceComplexity(lang: string, code: string, meta?: string
 }
 
 /**
+ * Decide whether a still-streaming fence should collapse early into a "Generating…"
+ * Document Expand Card instead of flooding the Chat flow with hundreds of raw lines.
+ *
+ * Triggers immediately on explicit `sidebar`/`artifact`/`document` meta hints, full
+ * HTML document openings (`<!doctype html>` or `<html>` + `<head>`/`<style>`), large
+ * SVG canvases, or as soon as the partial body crosses the standard complexity threshold.
+ */
+export function shouldCollapseWhileStreaming(lang: string, code: string, meta?: string): boolean {
+  const metaTokens = extractMetaTokens(meta);
+  if (metaTokens.has('inline')) return false;
+  if (metaTokens.has('sidebar') || metaTokens.has('artifact') || metaTokens.has('document')) return true;
+
+  const normalized = lang.trim().toLowerCase();
+  if (normalized === 'math') return false;
+
+  if (normalized === 'html') {
+    if (FULL_DOC_RE.test(code)) return true;
+    if (HTML_TAG_RE.test(code) && /<(?:head|style|body)\b/i.test(code)) return true;
+    return analyzeHtmlComplexity(code, meta).isComplex;
+  }
+
+  if (normalized === 'svg') {
+    const vb = SVG_VIEWBOX_RE.exec(code);
+    if (vb !== null) {
+      const w = Number.parseFloat(vb[1] ?? '0') || 0;
+      const h = Number.parseFloat(vb[2] ?? '0') || 0;
+      if (w >= 900 || h >= 650) return true;
+    }
+    return analyzeSvgComplexity(code, meta).isComplex;
+  }
+
+  return analyzeCodeComplexity(normalized, code, meta).isComplex;
+}
+
+/**
  * Derive a concise human-readable document title from fence metadata or content structure
  * (`title`/`file`/`filename`/`path` meta, `<title>`, `<h1>`, Markdown `# Heading`, or
  * leading path comment / primary symbol) before falling back to a localized default.

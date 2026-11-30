@@ -33,6 +33,10 @@ export interface RendererPluginConfig {
   readonly enableWorkbench: boolean;
   /** Collapse overly complex HTML, SVG, or code/document fences into a DSH Document Expand Card that opens in the right Sidebar. */
   readonly complexContentToSidebar: boolean;
+  /** Register the `render_artifact` Host tool and prompt guidance so models emit standalone documents directly as streaming cards. */
+  readonly enableArtifactTool: boolean;
+  /** Automatically open settled `render_artifact` cards in the right Sidebar without waiting for a click. */
+  readonly autoOpenArtifact: boolean;
   /** Enable the non-destructive `turnTail` fallback for raw HTML/SVG and `data:image/*` prose media. */
   readonly enableTurnMediaFallback: boolean;
   /** Convert `data:image/*` strings in tool results into durable DSH image attachments on the Host. */
@@ -53,6 +57,8 @@ export const DEFAULT_RENDERER_CONFIG: RendererPluginConfig = Object.freeze({
   allowExternalResources: false,
   enableWorkbench: true,
   complexContentToSidebar: true,
+  enableArtifactTool: true,
+  autoOpenArtifact: false,
   enableTurnMediaFallback: true,
   bridgeToolDataImages: false,
   maxContentBytes: 524_288,
@@ -110,6 +116,14 @@ export function normalizeClientConfig(raw: unknown): RendererPluginConfig {
       typeof input['complexContentToSidebar'] === 'boolean'
         ? input['complexContentToSidebar']
         : DEFAULT_RENDERER_CONFIG.complexContentToSidebar,
+    enableArtifactTool:
+      typeof input['enableArtifactTool'] === 'boolean'
+        ? input['enableArtifactTool']
+        : DEFAULT_RENDERER_CONFIG.enableArtifactTool,
+    autoOpenArtifact:
+      typeof input['autoOpenArtifact'] === 'boolean'
+        ? input['autoOpenArtifact']
+        : DEFAULT_RENDERER_CONFIG.autoOpenArtifact,
     enableTurnMediaFallback:
       typeof input['enableTurnMediaFallback'] === 'boolean'
         ? input['enableTurnMediaFallback']

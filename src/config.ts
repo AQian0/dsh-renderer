@@ -48,6 +48,18 @@ export const Config = z.object({
     .description(
       'Collapse overly complex HTML, SVG, or code/document fences into a Document Expand Card in Chat that opens in the right Sidebar.',
     ),
+  enableArtifactTool: z
+    .boolean()
+    .default(DEFAULT_RENDERER_CONFIG.enableArtifactTool)
+    .description(
+      'Register the render_artifact tool and prompt guidance so models emit complex documents directly as cards.',
+    ),
+  autoOpenArtifact: z
+    .boolean()
+    .default(DEFAULT_RENDERER_CONFIG.autoOpenArtifact)
+    .description(
+      'Automatically open settled render_artifact results in the right Sidebar instead of waiting for a click.',
+    ),
   enableTurnMediaFallback: z
     .boolean()
     .default(DEFAULT_RENDERER_CONFIG.enableTurnMediaFallback)
