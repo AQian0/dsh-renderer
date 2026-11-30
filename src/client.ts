@@ -1,74 +1,214 @@
 /**
- * dsh-renderer — browser half (classic script, no module syntax).
+ * dsh-renderer — browser half entry (bundled into a classic IIFE script).
  *
  * DSH serves third-party client plugins as classic scripts that register a lazy
  * CommonJS factory through `window.__ModuleLoader__.load({ id, factory })`. The id
- * must match this package's manifest name. Keeping everything inside one IIFE
- * prevents top-level binding collisions when the host re-executes the bundle at a
- * new revision (HMR or plugin upgrade) and avoids leaking globals onto `window`.
+ * must match this package's manifest name (`@aqian0/dsh-renderer`).
  *
  * @module dsh-renderer/client
  */
 
-(() => {
-  /** Module id the host resolves this client bundle under (must equal package name). */
-  const CLIENT_BUNDLE_ID = '@aqian0/dsh-renderer';
-  /** Client locale namespace registered with `ctx.locale`. */
-  const LOCALE_NAMESPACE = 'dshRenderer';
+import { RENDERER_CONFIG_GLOBAL, normalizeClientConfig } from './shared/config-defaults.ts';
+import { ArtifactStore, SandboxLruPool } from './shared/sandbox-core.ts';
+import { createFenceLayerComponent } from './client/fence-layer.ts';
+import { DICTIONARIES, EN_DICT, LOCALE_NAMESPACE, type LocaleKey } from './client/locales.ts';
+import { injectRendererStyles } from './client/styles.ts';
+import { createThemeBridge } from './client/theme.ts';
+import { createTurnMediaComponent } from './client/turn-media.ts';
+import type { ClientContext, ClientEnv, ClientSidebarRightService, ReactRuntime } from './client/types.ts';
+import { registerWorkbench } from './client/workbench.ts';
 
-  /** The host's module factory signature. */
-  type RequireFn = (id: string) => unknown;
+/** Module id the host resolves this client bundle under (must equal package name). */
+const CLIENT_BUNDLE_ID = '@aqian0/dsh-renderer';
 
-  /** Structural view of the client plugin context. */
-  interface ClientContext {
-    readonly slots?: {
-      inject?(name: string, callback: () => unknown): unknown;
-      register?(definition: Record<string, unknown>, component: unknown): unknown;
-    };
-    readonly locale?: {
-      register?(namespace: string, dictionaries: Record<string, Record<string, string>>): unknown;
-      bind?(namespace: string): (key: string) => string;
-    };
-    effect?(body: () => unknown, label?: string): unknown;
-  }
+/** Cordis client services this bundle waits for before `apply` runs. */
+const inject = ['slots', 'locale'] as const;
 
-  /**
-   * Baseline translation dictionaries registered with the client locale service.
-   *
-   * Both `zh` and `en` must carry the exact same keys (`test/build.test.ts` enforces this).
-   */
-  const DICTIONARIES: Record<string, Record<string, string>> = {
-    zh: {
-      title: '自定义渲染器',
-    },
-    en: {
-      title: 'Custom renderer',
-    },
+/** Host module loader signature exposed on `globalThis.__ModuleLoader__`. */
+type RequireFn = (id: string) => unknown;
+
+interface LoaderGlobal {
+  readonly __ModuleLoader__?: {
+    load(module: { readonly id: string; readonly factory: (require: RequireFn) => unknown }): void;
   };
+  readonly [key: string]: unknown;
+}
 
-  /** Cordis client services this bundle waits for before `apply` runs. */
-  const inject = ['slots', 'locale'] as const;
+/** Register an effect with Cordis when `ctx.effect` exists, otherwise run immediately. */
+function runOwnedEffect(ctx: ClientContext, body: () => (() => void) | void, label: string): void {
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(body, label);
+  } else {
+    body();
+  }
+}
 
-  function apply(ctx: ClientContext): void {
-    try {
-      ctx.locale?.register?.(LOCALE_NAMESPACE, DICTIONARIES);
-    } catch {
-      // Locale registration failures stay contained inside this bundle.
+/** Read the normalized plugin configuration published by Host `webserver/index-inject`. */
+function readClientConfig() {
+  const g = globalThis as unknown as LoaderGlobal;
+  return normalizeClientConfig(g[RENDERER_CONFIG_GLOBAL]);
+}
+
+/** Resolve React lazily from DSH's browser module table without bundling a second React copy. */
+function resolveReact(hostRequire: RequireFn): ReactRuntime | undefined {
+  try {
+    const mod = hostRequire('react') as Partial<ReactRuntime> | undefined;
+    if (mod !== undefined && typeof mod.createElement === 'function' && typeof mod.useState === 'function') {
+      return mod as ReactRuntime;
     }
+  } catch {
+    // Allow graceful no-op in headless/minimal smoke environments without React.
   }
+  return undefined;
+}
 
-  interface LoaderGlobal {
-    __ModuleLoader__?: {
-      load(module: { id: string; factory: (require: RequireFn) => unknown }): void;
+function createApply(hostRequire: RequireFn) {
+  return function apply(ctx: ClientContext): void {
+    const config = readClientConfig();
+
+    // 1. Register localized copy (`dshRenderer` namespace).
+    runOwnedEffect(
+      ctx,
+      () => {
+        try {
+          return ctx.locale?.register?.(LOCALE_NAMESPACE, DICTIONARIES);
+        } catch {
+          return undefined;
+        }
+      },
+      'dsh-renderer: locale',
+    );
+
+    const React = resolveReact(hostRequire);
+    if (React === undefined || ctx.slots === undefined) {
+      return;
+    }
+
+    // 2. Bind localized translator with English fallback.
+    const boundTranslate = (() => {
+      try {
+        return ctx.locale?.bind?.(LOCALE_NAMESPACE);
+      } catch {
+        return undefined;
+      }
+    })();
+    const t = (key: LocaleKey): string => {
+      try {
+        const translated = boundTranslate?.(key);
+        if (typeof translated === 'string' && translated.length > 0 && translated !== key) {
+          return translated;
+        }
+      } catch {
+        // Fall back to baseline English string.
+      }
+      return EN_DICT[key];
     };
-  }
 
-  const loader = (globalThis as unknown as LoaderGlobal).__ModuleLoader__;
-  loader?.load({
-    id: CLIENT_BUNDLE_ID,
-    factory: () => ({
-      inject,
-      apply,
-    }),
-  });
-})();
+    // 3. Inject scoped plugin stylesheet and tear it down on plugin unload.
+    runOwnedEffect(ctx, () => injectRendererStyles(), 'dsh-renderer: styles');
+
+    // 4. Create live theme bridge, LRU sandbox pool, and Artifact store.
+    const themeHandle = createThemeBridge(ctx);
+    const sandboxPool = new SandboxLruPool(config.maxActiveSandboxes);
+    const artifacts = new ArtifactStore(64);
+    runOwnedEffect(
+      ctx,
+      () => () => {
+        themeHandle.dispose();
+        sandboxPool.sleepAll();
+        artifacts.clear();
+      },
+      'dsh-renderer: runtime-state',
+    );
+
+    const openArtifact: ClientEnv['openArtifact'] = (input) => {
+      const record = artifacts.put({
+        kind: input.kind,
+        title: input.title,
+        code: input.code,
+        interactive: input.interactive,
+        sessionId: input.sessionId,
+      });
+
+      const wantSidebar = input.destination !== 'modal' && config.enableWorkbench;
+      if (wantSidebar) {
+        try {
+          const sidebarRight = ctx.get?.('sidebarRight') as ClientSidebarRightService | undefined;
+          if (sidebarRight !== undefined && typeof sidebarRight.openResource === 'function') {
+            sidebarRight.openResource(record.address, {
+              destination: input.destination === 'float' ? 'float' : 'sidebar',
+            });
+            return;
+          }
+        } catch {
+          // Fall back to fullscreen modal if sidebarRight refuses or is unmounted.
+        }
+      }
+      artifacts.openModal(record.id);
+    };
+
+    const env: ClientEnv = {
+      React,
+      config,
+      t,
+      theme: themeHandle.bridge,
+      sandboxPool,
+      artifacts,
+      openArtifact,
+    };
+
+    // 5. Register Markdown fence HOC layers (`html`, `htm`, `svg`).
+    if (config.enableFencePreview && config.fenceLanguages.length > 0) {
+      const FenceLayer = createFenceLayerComponent(env);
+      for (const lang of config.fenceLanguages) {
+        runOwnedEffect(
+          ctx,
+          () =>
+            ctx.slots?.inject('conversation.chat.markdown.fence', () =>
+              ctx.slots?.register(
+                {
+                  name: 'conversation.chat.markdown.fence',
+                  key: lang,
+                  id: `@aqian0/dsh-renderer/fence/${lang}`,
+                },
+                FenceLayer,
+              ),
+            ),
+          `dsh-renderer: fence/${lang}`,
+        );
+      }
+    }
+
+    // 6. Register right-Sidebar Artifact workbench + fullscreen modal fallback.
+    runOwnedEffect(ctx, () => registerWorkbench(ctx, env), 'dsh-renderer: workbench');
+
+    // 7. Register non-destructive `turnTail` fallback for raw HTML/SVG and data:image/* prose.
+    if (config.enableTurnMediaFallback) {
+      const TurnMedia = createTurnMediaComponent(env);
+      runOwnedEffect(
+        ctx,
+        () =>
+          ctx.slots?.inject('conversation.chat.turnTail', () =>
+            ctx.slots?.register(
+              {
+                name: 'conversation.chat.turnTail',
+                id: '@aqian0/dsh-renderer/turn-media',
+                order: 30,
+              },
+              TurnMedia,
+            ),
+          ),
+        'dsh-renderer: turn-media',
+      );
+    }
+  };
+}
+
+const loader = (globalThis as unknown as LoaderGlobal).__ModuleLoader__;
+loader?.load({
+  id: CLIENT_BUNDLE_ID,
+  factory: (hostRequire: RequireFn) => ({
+    inject,
+    apply: createApply(hostRequire),
+  }),
+});

@@ -28,9 +28,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      // `client.ts` is compiled by tsconfig.client.json as a classic browser script
-      // and exercised via node:vm in build.test.ts.
-      exclude: ['src/client.ts'],
+      // `client.ts` and `src/client/*` are bundled by vite.client.config.ts as a
+      // classic browser IIFE script and exercised via node:vm in build.test.ts.
+      exclude: ['src/client.ts', 'src/client/**'],
       reporter: ['text', 'html'],
     },
   },

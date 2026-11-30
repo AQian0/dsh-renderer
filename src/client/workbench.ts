@@ -1,0 +1,265 @@
+/**
+ * Artifact workbench rendered either in DSH's right Sidebar (`sidebar.right.pane.tab`)
+ * or inside a fullscreen overlay modal (`shell.overlay`) when the Sidebar service
+ * is unavailable or the user explicitly requests Fullscreen.
+ *
+ * @module dsh-renderer/client/workbench
+ */
+
+import { ARTIFACT_RESOURCE_PREFIX, type ArtifactRecord } from '../shared/sandbox-core.ts';
+import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
+import { createSvgViewerComponent } from './svg-view.ts';
+import type { ClientContext, ClientEnv, ClientSidebarRightTabsService, SidebarRightTabProps } from './types.ts';
+
+/** Stable tab implementation id registered in `sidebarRightTabs` and `sidebar.right.pane.tab`. */
+export const WORKBENCH_TAB_ID = '@aqian0/dsh-renderer/workbench';
+
+/** Tab kind claimed by `@aqian0/dsh-renderer` for `dsh-resource://dsh-renderer/artifact/**`. */
+export const WORKBENCH_TAB_KIND = 'dsh-renderer:artifact';
+
+/** Subscribe React components to {@link ArtifactStore} updates. */
+function useArtifactStoreTick(env: ClientEnv): number {
+  const { React, artifacts } = env;
+  const [tick, setTick] = React.useState(0);
+  React.useEffect(() => artifacts.subscribe(() => setTick((n) => n + 1)), []);
+  return tick;
+}
+
+/** Shared body used inside both the right-Sidebar tab and the fullscreen modal. */
+function createArtifactViewComponent(env: ClientEnv) {
+  const { React, config, t, artifacts } = env;
+  const h = React.createElement;
+  const HtmlSandbox = createHtmlSandboxComponent(env);
+  const SvgViewer = createSvgViewerComponent(env);
+
+  return function ArtifactView(props: {
+    readonly record: ArtifactRecord | undefined;
+    readonly onClose?: (() => void) | undefined;
+  }): unknown {
+    const [view, setView] = React.useState<'preview' | 'code'>('preview');
+    const [runtimeError, setRuntimeError] = React.useState<string | null>(null);
+
+    if (props.record === undefined) {
+      return h('div', { className: 'dshr-sleeping' }, t('artifactMissing'));
+    }
+
+    const record = props.record;
+    const isSvg = record.kind === 'svg';
+    const canToggleInteractive = !isSvg && config.htmlInteractiveMode !== 'off';
+
+    return h(
+      'div',
+      { className: 'dshr-workbench' },
+      h(
+        'div',
+        { className: 'dshr-toolbar' },
+        h(
+          'div',
+          { className: 'dshr-toolbar-group' },
+          h('span', { className: 'dshr-lang' }, record.title),
+          !isSvg
+            ? h(
+                'span',
+                {
+                  className: record.interactive ? 'dshr-badge dshr-badge-interactive' : 'dshr-badge',
+                },
+                record.interactive ? t('interactiveBadge') : t('staticBadge'),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'dshr-seg', role: 'tablist' },
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dshr-seg-btn',
+                'data-active': view === 'preview' ? 'true' : 'false',
+                'aria-selected': view === 'preview',
+                onClick: () => setView('preview'),
+              },
+              t('preview'),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                className: 'dshr-seg-btn',
+                'data-active': view === 'code' ? 'true' : 'false',
+                'aria-selected': view === 'code',
+                onClick: () => setView('code'),
+              },
+              t('code'),
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'dshr-toolbar-group' },
+          canToggleInteractive && view === 'preview'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: record.interactive ? 'dshr-btn' : 'dshr-btn dshr-btn-accent',
+                  onClick: () => {
+                    setRuntimeError(null);
+                    artifacts.setInteractive(record.id, !record.interactive);
+                  },
+                },
+                record.interactive ? t('disableInteractive') : t('enableInteractive'),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dshr-btn',
+              onClick: () => {
+                const ext = isSvg ? 'svg' : 'html';
+                const mime = isSvg ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
+                downloadTextFile(`${record.id}.${ext}`, record.code, mime);
+              },
+            },
+            t('download'),
+          ),
+          props.onClose !== undefined
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dshr-btn',
+                  onClick: props.onClose,
+                },
+                t('close'),
+              )
+            : null,
+        ),
+      ),
+      h(
+        'div',
+        { className: 'dshr-workbench-body' },
+        view === 'code'
+          ? h('pre', { className: 'dshr-workbench-code' }, record.code)
+          : isSvg
+            ? h(SvgViewer, { code: record.code, maxHeight: 2000, fillHeight: true })
+            : h(HtmlSandbox, {
+                sandboxId: `workbench-${record.id}`,
+                code: record.code,
+                interactive: record.interactive,
+                maxHeight: 2000,
+                fillHeight: true,
+                onRuntimeError: setRuntimeError,
+              }),
+        runtimeError !== null && view === 'preview'
+          ? h('div', { className: 'dshr-error', role: 'alert' }, `${t('runtimeError')}: ${runtimeError}`)
+          : null,
+      ),
+    );
+  };
+}
+
+/**
+ * Register the right-Sidebar workbench tab (when `sidebarRightTabs` is available)
+ * and the `shell.overlay` fullscreen modal fallback.
+ */
+export function registerWorkbench(ctx: ClientContext, env: ClientEnv): () => void {
+  const { React, artifacts, t } = env;
+  const h = React.createElement;
+  const ArtifactView = createArtifactViewComponent(env);
+  const disposers: Array<() => void> = [];
+
+  // 1. Optional right-Sidebar tab registration (`dsh-resource://dsh-renderer/artifact/**`).
+  if (env.config.enableWorkbench) {
+    try {
+      const tabsRegistry = ctx.get?.('sidebarRightTabs') as ClientSidebarRightTabsService | undefined;
+      if (tabsRegistry !== undefined && typeof tabsRegistry.register === 'function') {
+        const stopType = tabsRegistry.register({
+          id: WORKBENCH_TAB_ID,
+          kind: WORKBENCH_TAB_KIND,
+          patterns: [`${ARTIFACT_RESOURCE_PREFIX}**`],
+          priority: 'extension',
+          title: (address: string) => artifacts.getByAddress(address)?.title ?? t('artifactTabTitle'),
+          keepMounted: false,
+        });
+        disposers.push(stopType);
+
+        const SidebarArtifactTab = (props: SidebarRightTabProps): unknown => {
+          useArtifactStoreTick(env);
+          const tabInfo = props.useTabInfo?.();
+          const address = tabInfo?.tab?.contentId ?? '';
+          const record = artifacts.getByAddress(address);
+          return h(ArtifactView, { record });
+        };
+
+        const stopSlot = ctx.slots?.inject('sidebar.right.pane.tab', () =>
+          ctx.slots?.register({ name: 'sidebar.right.pane.tab', key: WORKBENCH_TAB_ID }, SidebarArtifactTab),
+        );
+        if (typeof stopSlot === 'function') {
+          disposers.push(stopSlot);
+        }
+      }
+    } catch {
+      // Right-Sidebar services are optional; modal fallback remains available.
+    }
+  }
+
+  // 2. Fullscreen modal overlay registered in `shell.overlay`.
+  const FullscreenArtifactModal = (): unknown => {
+    useArtifactStoreTick(env);
+    const record = artifacts.getModalArtifact();
+
+    React.useEffect(() => {
+      if (record === undefined || typeof window === 'undefined') return;
+      const onKeyDown = (event: KeyboardEvent): void => {
+        if (event.key === 'Escape') {
+          artifacts.closeModal();
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }, [record]);
+
+    if (record === undefined) return null;
+
+    return h(
+      'div',
+      {
+        className: 'dshr-modal-backdrop',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': record.title,
+        onClick: (event: MouseEvent) => {
+          if (event.target === event.currentTarget) {
+            artifacts.closeModal();
+          }
+        },
+      },
+      h('div', { className: 'dshr-modal-panel' }, h(ArtifactView, { record, onClose: () => artifacts.closeModal() })),
+    );
+  };
+
+  const stopOverlay = ctx.slots?.inject('shell.overlay', () =>
+    ctx.slots?.register(
+      { name: 'shell.overlay', id: '@aqian0/dsh-renderer/modal', order: 50 },
+      FullscreenArtifactModal,
+    ),
+  );
+  if (typeof stopOverlay === 'function') {
+    disposers.push(stopOverlay);
+  }
+
+  return () => {
+    for (const dispose of disposers.reverse()) {
+      try {
+        dispose();
+      } catch {
+        // Keep unwinding remaining registrations.
+      }
+    }
+  };
+}

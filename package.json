@@ -48,7 +48,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.client.json && vp build --config vite.client.config.ts",
     "prepack": "vp run build",
     "format": "vp fmt",
     "format:check": "vp fmt --check",
@@ -79,7 +79,9 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-theme"
       ]
     }
   }

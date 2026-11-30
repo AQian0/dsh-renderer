@@ -1,0 +1,140 @@
+/**
+ * Structural browser runtime types for `@aqian0/dsh-renderer/client`.
+ *
+ * Keeps the client bundle free of `@types/react` and internal DSH UI package
+ * imports while maintaining strict TypeScript checking.
+ *
+ * @module dsh-renderer/client/types
+ */
+
+import type { RendererPluginConfig } from '../shared/config-defaults.ts';
+import type { ArtifactStore, SandboxLruPool } from '../shared/sandbox-core.ts';
+import type { SandboxThemeTokens } from '../shared/sanitize.ts';
+import type { LocaleKey } from './locales.ts';
+
+/** Minimal structural subset of React 18 provided by DSH's browser module table. */
+export interface ReactRuntime {
+  readonly Fragment: unknown;
+  createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown;
+  useState<T>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void];
+  useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void;
+  useMemo<T>(factory: () => T, deps: readonly unknown[]): T;
+  useCallback<T extends (...args: never[]) => unknown>(fn: T, deps: readonly unknown[]): T;
+  useRef<T>(initial: T): { current: T };
+  useSyncExternalStore?<T>(subscribe: (onStoreChange: () => void) => () => void, getSnapshot: () => T): T;
+}
+
+/** Structural subset of the browser Cordis `slots` service. */
+export interface ClientSlotsService {
+  inject(name: string, callback: () => unknown): () => void;
+  register(definition: Record<string, unknown>, component: unknown): () => void;
+}
+
+/** Structural subset of the browser Cordis `locale` service. */
+export interface ClientLocaleService {
+  register(namespace: string, dictionaries: Record<string, Record<string, string>>): () => void;
+  bind(namespace: string): (key: string, params?: Record<string, unknown>) => string;
+}
+
+/** Structural subset of the browser Cordis `theme` service. */
+export interface ClientThemeService {
+  getTheme?(): { readonly resolved?: string; readonly mode?: string; readonly id?: string } | undefined;
+}
+
+/** Structural subset of the optional right-Sidebar navigation service (`ctx.get('sidebarRight')`). */
+export interface ClientSidebarRightService {
+  openResource(address: string, options?: Record<string, unknown>): void;
+}
+
+/** Structural subset of the optional right-Sidebar tab registry (`ctx.get('sidebarRightTabs')`). */
+export interface ClientSidebarRightTabsService {
+  register(definition: {
+    readonly id: string;
+    readonly kind: string;
+    readonly patterns?: readonly string[];
+    readonly priority?: 'extension' | 'builtin' | 'fallback';
+    readonly title: (address: string) => string;
+    readonly keepMounted?: boolean;
+  }): () => void;
+}
+
+/** Structural view of the browser Cordis plugin context. */
+export interface ClientContext {
+  readonly slots?: ClientSlotsService;
+  readonly locale?: ClientLocaleService;
+  get?(name: string): unknown;
+  on?(event: string, listener: (...args: unknown[]) => void): () => void;
+  effect?(body: () => unknown, label?: string): () => void;
+}
+
+/** Owner + standard props passed to `conversation.chat.markdown.fence` HOC layers. */
+export interface FenceSlotProps {
+  readonly lang: string;
+  readonly code: string;
+  readonly streaming: boolean;
+  readonly meta?: string | undefined;
+  readonly children?: unknown;
+  readonly sessionId?: string | undefined;
+}
+
+/** Owner + standard props passed to `conversation.chat.turnTail` list entries. */
+export interface TurnTailSlotProps {
+  readonly turn?: { readonly turn?: number; readonly status?: string };
+  readonly seq?: number;
+  readonly sessionId?: string | undefined;
+  readonly useChat?: <T>(selector: (snapshot: ChatSnapshotLike) => T) => T;
+}
+
+/** Minimal Chat snapshot slice read by the `turnTail` media fallback. */
+export interface ChatSnapshotLike {
+  readonly locations?: {
+    getTurn?(turn: number): readonly string[];
+  };
+  readonly nodes?: {
+    get?(key: string): ChatNodeLike | undefined;
+  };
+}
+
+/** Minimal Chat node shape inspected for settled Assistant text blocks. */
+export interface ChatNodeLike {
+  readonly kind?: string;
+  readonly data?: {
+    readonly status?: string;
+    readonly blocks?: readonly { readonly kind?: string; readonly text?: string }[];
+  };
+}
+
+/** Props passed to `sidebar.right.pane.tab` keyed tab bodies. */
+export interface SidebarRightTabProps {
+  readonly useTabInfo?: () => {
+    readonly tab?: {
+      readonly id?: string;
+      readonly contentId?: string;
+      readonly visible?: boolean;
+    };
+  };
+}
+
+/** Theme observer facade shared across all Client components. */
+export interface ClientThemeBridge {
+  getSnapshot(): SandboxThemeTokens;
+  subscribe(listener: () => void): () => void;
+}
+
+/** Shared client runtime environment passed into component factories. */
+export interface ClientEnv {
+  readonly React: ReactRuntime;
+  readonly config: RendererPluginConfig;
+  readonly t: (key: LocaleKey, params?: Record<string, string | number>) => string;
+  readonly theme: ClientThemeBridge;
+  readonly sandboxPool: SandboxLruPool;
+  readonly artifacts: ArtifactStore;
+  readonly openArtifact: (input: {
+    readonly kind: 'html' | 'svg';
+    readonly title: string;
+    readonly code: string;
+    readonly interactive: boolean;
+    readonly sessionId?: string | undefined;
+    readonly destination?: 'sidebar' | 'float' | 'modal';
+  }) => void;
+}

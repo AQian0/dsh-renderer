@@ -1,14 +1,16 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "module": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
     "moduleResolution": "Bundler",
-    "moduleDetection": "legacy",
+    "types": [],
+    "emitDeclarationOnly": true,
     "declaration": true,
     "declarationDir": "lib/types",
     "outDir": "lib",
     "rootDir": "src"
   },
-  "include": ["src/client.ts"],
+  "include": ["src/client.ts", "src/client/**/*.ts", "src/shared/**/*.ts"],
   "exclude": []
 }
