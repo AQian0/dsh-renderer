@@ -3,12 +3,13 @@
  *
  * Browsers strictly prohibit script execution and sub-resource fetches inside
  * `<img src="blob:...">` SVG documents, matching DSH's `ImageBody` security model
- * while preserving crisp vector scaling and pan/zoom.
+ * while preserving crisp vector scaling and floating zoom controls.
  *
  * @module dsh-renderer/client/svg-view
  */
 
 import { prepareSvgForImage } from '../shared/sanitize.ts';
+import { renderIcon } from './icons.ts';
 import type { ClientEnv } from './types.ts';
 
 /** Props accepted by the SVG viewer component. */
@@ -76,12 +77,12 @@ export function createSvgViewerComponent(env: ClientEnv) {
 
     const imgStyle =
       zoom === 'fit'
-        ? { maxWidth: '100%', maxHeight: props.fillHeight ? '100%' : `${Math.max(120, props.maxHeight - 24)}px` }
+        ? { maxWidth: '100%', maxHeight: props.fillHeight ? '100%' : `${Math.max(120, props.maxHeight - 64)}px` }
         : { width: `${zoom}%`, maxWidth: 'none' };
 
     return h(
-      React.Fragment,
-      null,
+      'div',
+      { className: 'dshr-svg-wrap' },
       h(
         'div',
         {
@@ -102,29 +103,52 @@ export function createSvgViewerComponent(env: ClientEnv) {
       ),
       h(
         'div',
-        { className: 'dshr-svg-controls' },
+        { className: 'dshr-svg-floating' },
         h(
           'button',
           {
             type: 'button',
-            className: 'dshr-btn',
+            className: 'dshr-icon-btn',
             onClick: () => setChecker((prev) => !prev),
             'aria-pressed': checker,
+            'aria-label': t('checkerboard'),
+            title: t('checkerboard'),
           },
-          t('checkerboard'),
+          renderIcon(React, 'grid', 13),
+        ),
+        h('span', { className: 'dshr-svg-divider', 'aria-hidden': true }),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dshr-icon-btn',
+            onClick: () => stepZoom(-1),
+            'aria-label': t('zoomOut'),
+            title: t('zoomOut'),
+          },
+          renderIcon(React, 'zoomOut', 13),
         ),
         h(
           'button',
-          { type: 'button', className: 'dshr-btn', onClick: () => stepZoom(-1), 'aria-label': t('zoomOut') },
-          '−',
+          {
+            type: 'button',
+            className: 'dshr-zoom-readout',
+            onClick: () => setZoom('fit'),
+            title: t('zoomFit'),
+          },
+          zoom === 'fit' ? t('zoomFit') : `${zoom}%`,
         ),
-        h('span', { className: 'dshr-zoom-label' }, zoom === 'fit' ? t('zoomFit') : `${zoom}%`),
         h(
           'button',
-          { type: 'button', className: 'dshr-btn', onClick: () => stepZoom(1), 'aria-label': t('zoomIn') },
-          '+',
+          {
+            type: 'button',
+            className: 'dshr-icon-btn',
+            onClick: () => stepZoom(1),
+            'aria-label': t('zoomIn'),
+            title: t('zoomIn'),
+          },
+          renderIcon(React, 'zoomIn', 13),
         ),
-        h('button', { type: 'button', className: 'dshr-btn', onClick: () => setZoom('fit') }, t('zoomFit')),
       ),
     );
   };

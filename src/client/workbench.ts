@@ -7,6 +7,7 @@
  */
 
 import { ARTIFACT_RESOURCE_PREFIX, type ArtifactRecord } from '../shared/sandbox-core.ts';
+import { renderIcon } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
 import type { ClientContext, ClientEnv, ClientSidebarRightTabsService, SidebarRightTabProps } from './types.ts';
@@ -57,15 +58,6 @@ function createArtifactViewComponent(env: ClientEnv) {
           'div',
           { className: 'dshr-toolbar-group' },
           h('span', { className: 'dshr-lang' }, record.title),
-          !isSvg
-            ? h(
-                'span',
-                {
-                  className: record.interactive ? 'dshr-badge dshr-badge-interactive' : 'dshr-badge',
-                },
-                record.interactive ? t('interactiveBadge') : t('staticBadge'),
-              )
-            : null,
           h(
             'div',
             { className: 'dshr-seg', role: 'tablist' },
@@ -94,21 +86,32 @@ function createArtifactViewComponent(env: ClientEnv) {
               t('code'),
             ),
           ),
+          !isSvg && view === 'preview'
+            ? h(
+                'span',
+                { className: 'dshr-status' },
+                h('span', { className: 'dshr-status-dot', 'data-active': record.interactive ? 'true' : 'false' }),
+                record.interactive ? t('interactiveBadge') : t('staticBadge'),
+              )
+            : null,
         ),
         h(
           'div',
-          { className: 'dshr-toolbar-group' },
+          { className: 'dshr-actions' },
           canToggleInteractive && view === 'preview'
             ? h(
                 'button',
                 {
                   type: 'button',
-                  className: record.interactive ? 'dshr-btn' : 'dshr-btn dshr-btn-accent',
+                  className: 'dshr-pill-btn',
+                  'data-active': record.interactive ? 'true' : 'false',
+                  title: record.interactive ? t('disableInteractive') : t('enableInteractive'),
                   onClick: () => {
                     setRuntimeError(null);
                     artifacts.setInteractive(record.id, !record.interactive);
                   },
                 },
+                renderIcon(React, record.interactive ? 'pause' : 'play', 12),
                 record.interactive ? t('disableInteractive') : t('enableInteractive'),
               )
             : null,
@@ -116,24 +119,28 @@ function createArtifactViewComponent(env: ClientEnv) {
             'button',
             {
               type: 'button',
-              className: 'dshr-btn',
+              className: 'dshr-icon-btn',
+              title: t('download'),
+              'aria-label': t('download'),
               onClick: () => {
                 const ext = isSvg ? 'svg' : 'html';
                 const mime = isSvg ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
                 downloadTextFile(`${record.id}.${ext}`, record.code, mime);
               },
             },
-            t('download'),
+            renderIcon(React, 'download', 14),
           ),
           props.onClose !== undefined
             ? h(
                 'button',
                 {
                   type: 'button',
-                  className: 'dshr-btn',
+                  className: 'dshr-icon-btn',
+                  title: t('close'),
+                  'aria-label': t('close'),
                   onClick: props.onClose,
                 },
-                t('close'),
+                renderIcon(React, 'close', 14),
               )
             : null,
         ),

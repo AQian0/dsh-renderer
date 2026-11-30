@@ -1,6 +1,11 @@
 /**
  * Host theme token reader and `theme/change` subscription bridge for sandbox iframes.
  *
+ * DSH defines `--dsw-alias-*` tokens on `body` and toggles dark mode through
+ * `body[data-ds-dark-theme]`. We sample `document.body` (falling back to
+ * `document.documentElement`) and watch both `theme/change` and body attributes
+ * so sandboxed iframes always stay synchronized with DSH's exact palette.
+ *
  * @module dsh-renderer/client/theme
  */
 
@@ -15,6 +20,8 @@ function sampleHostTheme(ctx: ClientContext): SandboxThemeTokens {
     const snap = themeService?.getTheme?.();
     const resolved = snap?.resolved ?? snap?.mode ?? snap?.id;
     if (typeof resolved === 'string' && resolved.toLowerCase().includes('dark')) {
+      scheme = 'dark';
+    } else if (typeof document !== 'undefined' && document.body?.hasAttribute('data-ds-dark-theme')) {
       scheme = 'dark';
     } else if (
       typeof document !== 'undefined' &&
@@ -34,8 +41,11 @@ function sampleHostTheme(ctx: ClientContext): SandboxThemeTokens {
   const readVar = (name: string, fallback: string): string => {
     if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return fallback;
     try {
-      const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      return value.length > 0 ? value : fallback;
+      const target = document.body ?? document.documentElement;
+      const value = getComputedStyle(target).getPropertyValue(name).trim();
+      if (value.length > 0) return value;
+      const rootValue = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return rootValue.length > 0 ? rootValue : fallback;
     } catch {
       return fallback;
     }
@@ -43,10 +53,10 @@ function sampleHostTheme(ctx: ClientContext): SandboxThemeTokens {
 
   return {
     scheme,
-    bg: readVar('--dsw-alias-bg-base', scheme === 'dark' ? '#141414' : '#ffffff'),
-    fg: readVar('--dsw-alias-label-primary', scheme === 'dark' ? '#ececec' : '#1f2328'),
-    border: readVar('--dsw-alias-border-l1', scheme === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'),
-    accent: readVar('--dsw-alias-brand-primary', '#3b82f6'),
+    bg: readVar('--dsw-alias-bg-base', scheme === 'dark' ? '#151517' : '#ffffff'),
+    fg: readVar('--dsw-alias-label-primary', scheme === 'dark' ? '#f9fafb' : '#0f1115'),
+    border: readVar('--dsw-alias-border-l2', scheme === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'),
+    accent: readVar('--dsw-alias-state-business-primary', scheme === 'dark' ? '#7aaaff' : '#4176e6'),
   };
 }
 
@@ -84,9 +94,19 @@ export function createThemeBridge(ctx: ClientContext): {
   };
 
   const offTheme = ctx.on?.('theme/change', () => {
-    // Wait a microtask so CSS variables on documentElement settle before sampling.
+    // Wait a microtask so CSS variables on body settle before sampling.
     queueMicrotask(refresh);
   });
+
+  let observer: MutationObserver | null = null;
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.body !== null) {
+    try {
+      observer = new MutationObserver(() => refresh());
+      observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'class'] });
+    } catch {
+      observer = null;
+    }
+  }
 
   return {
     bridge: {
@@ -100,6 +120,7 @@ export function createThemeBridge(ctx: ClientContext): {
     },
     dispose: () => {
       offTheme?.();
+      observer?.disconnect();
       listeners.clear();
     },
   };

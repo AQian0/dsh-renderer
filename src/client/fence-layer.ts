@@ -1,15 +1,17 @@
 /**
  * `conversation.chat.markdown.fence` HOC layer for `html`, `htm`, and `svg`.
  *
- * Follows DSH's Chat fence contract:
+ * Follows DSH's native code-block visual grammar:
  * - While `streaming === true`, renders `children` verbatim (no partial-markup flicker).
- * - Root element has `margin: 0`.
- * - Content-dependent failures gracefully keep the source code accessible.
+ * - Root element has `margin: 0` and inherits DSH's 16px card radius and hairline border.
+ * - Header combines subtle monospace language label, segmented Preview/Code switch,
+ *   soft DeepSeek-blue interactive toggle pill, and borderless ghost icon buttons.
  *
  * @module dsh-renderer/client/fence-layer
  */
 
 import { utf8ByteLength } from '../shared/sanitize.ts';
+import { renderIcon } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
 import { createSvgViewerComponent } from './svg-view.ts';
 import type { ClientEnv, FenceSlotProps } from './types.ts';
@@ -27,7 +29,7 @@ function deriveArtifactTitle(lang: string, code: string, meta?: string): string 
   const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(code);
   const tagText = titleTag?.[1]?.trim();
   if (tagText !== undefined && tagText.length > 0) return tagText.slice(0, 60);
-  return lang === 'svg' ? 'SVG Preview' : 'HTML Preview';
+  return lang === 'svg' ? 'svg' : 'html';
 }
 
 /** Create the HOC component registered into `conversation.chat.markdown.fence`. */
@@ -93,15 +95,6 @@ export function createFenceLayerComponent(env: ClientEnv) {
           'div',
           { className: 'dshr-toolbar-group' },
           h('span', { className: 'dshr-lang' }, props.lang),
-          !isSvg
-            ? h(
-                'span',
-                {
-                  className: interactive ? 'dshr-badge dshr-badge-interactive' : 'dshr-badge',
-                },
-                interactive ? t('interactiveBadge') : t('staticBadge'),
-              )
-            : null,
           h(
             'div',
             { className: 'dshr-seg', role: 'tablist' },
@@ -130,21 +123,32 @@ export function createFenceLayerComponent(env: ClientEnv) {
               t('code'),
             ),
           ),
+          !isSvg && view === 'preview'
+            ? h(
+                'span',
+                { className: 'dshr-status' },
+                h('span', { className: 'dshr-status-dot', 'data-active': interactive ? 'true' : 'false' }),
+                interactive ? t('interactiveBadge') : t('staticBadge'),
+              )
+            : null,
         ),
         h(
           'div',
-          { className: 'dshr-toolbar-group' },
+          { className: 'dshr-actions' },
           canToggleInteractive && view === 'preview'
             ? h(
                 'button',
                 {
                   type: 'button',
-                  className: interactive ? 'dshr-btn' : 'dshr-btn dshr-btn-accent',
+                  className: 'dshr-pill-btn',
+                  'data-active': interactive ? 'true' : 'false',
+                  title: interactive ? t('disableInteractive') : t('enableInteractive'),
                   onClick: () => {
                     setRuntimeError(null);
                     setInteractive((prev) => !prev);
                   },
                 },
+                renderIcon(React, interactive ? 'pause' : 'play', 12),
                 interactive ? t('disableInteractive') : t('enableInteractive'),
               )
             : null,
@@ -153,29 +157,35 @@ export function createFenceLayerComponent(env: ClientEnv) {
                 'button',
                 {
                   type: 'button',
-                  className: 'dshr-btn',
+                  className: 'dshr-icon-btn',
+                  title: t('openWorkbench'),
+                  'aria-label': t('openWorkbench'),
                   onClick: () => handleOpen('sidebar'),
                 },
-                t('openWorkbench'),
+                renderIcon(React, 'sidebar', 14),
               )
             : null,
           h(
             'button',
             {
               type: 'button',
-              className: 'dshr-btn',
+              className: 'dshr-icon-btn',
+              title: t('fullscreen'),
+              'aria-label': t('fullscreen'),
               onClick: () => handleOpen('modal'),
             },
-            t('fullscreen'),
+            renderIcon(React, 'expand', 14),
           ),
           h(
             'button',
             {
               type: 'button',
-              className: 'dshr-btn',
+              className: 'dshr-icon-btn',
+              title: t('download'),
+              'aria-label': t('download'),
               onClick: handleDownload,
             },
-            t('download'),
+            renderIcon(React, 'download', 14),
           ),
         ),
       ),

@@ -7,6 +7,7 @@
  */
 
 import { extractFallbackMedia, type ExtractedMediaItem } from '../shared/media-extractor.ts';
+import { renderIcon } from './icons.ts';
 import type { ChatSnapshotLike, ClientEnv, TurnTailSlotProps } from './types.ts';
 
 /** Select combined settled Assistant text for one completed Turn. */
@@ -145,7 +146,17 @@ export function createTurnMediaComponent(env: ClientEnv) {
                 'div',
                 { className: 'dshr-toolbar' },
                 h('span', { className: 'dshr-lang' }, lightbox.alt),
-                h('button', { type: 'button', className: 'dshr-btn', onClick: () => setLightbox(null) }, t('close')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dshr-icon-btn',
+                    title: t('close'),
+                    'aria-label': t('close'),
+                    onClick: () => setLightbox(null),
+                  },
+                  renderIcon(React, 'close', 14),
+                ),
               ),
               h(
                 'div',
