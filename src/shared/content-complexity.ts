@@ -108,7 +108,10 @@ const DIFF_HUNK_RE = /^@@\s+-\d+/gm;
 
 const LANGUAGE_LABELS: Readonly<Record<string, string>> = {
   html: 'HTML',
+  htm: 'HTML',
+  xhtml: 'HTML',
   svg: 'SVG',
+  'svg+xml': 'SVG',
   xml: 'XML',
   css: 'CSS',
   scss: 'SCSS',
@@ -167,7 +170,10 @@ const LANGUAGE_LABELS: Readonly<Record<string, string>> = {
 
 const EXTENSION_BY_LANG: Readonly<Record<string, string>> = {
   html: 'html',
+  htm: 'html',
+  xhtml: 'html',
   svg: 'svg',
+  'svg+xml': 'svg',
   xml: 'xml',
   css: 'css',
   scss: 'scss',
@@ -256,11 +262,66 @@ function measureLines(code: string): { readonly lines: number; readonly maxLineL
   return { lines: split.length, maxLineLength };
 }
 
-/** Classify a lowercased fence language into a coarse content category. */
-export function classifyContentCategory(lang: string): ContentCategory {
+const HTML_FENCE_ALIASES = new Set(['html', 'htm', 'xhtml']);
+const SVG_FENCE_ALIASES = new Set(['svg', 'svg+xml']);
+
+/**
+ * Strip leading UTF-8 BOM, whitespace, XML declarations (`<?xml ...?>`),
+ * `<!DOCTYPE ...>` prologs, and `<!-- ... -->` comments to inspect the root tag.
+ */
+function stripXmlProlog(source: string): string {
+  let cursor = source.startsWith('\uFEFF') ? 1 : 0;
+  while (cursor < source.length) {
+    // Skip whitespace
+    while (cursor < source.length && /\s/.test(source[cursor]!)) {
+      cursor += 1;
+    }
+    if (source.startsWith('<?', cursor)) {
+      const end = source.indexOf('?>', cursor + 2);
+      if (end === -1) return '';
+      cursor = end + 2;
+      continue;
+    }
+    if (source.startsWith('<!--', cursor)) {
+      const end = source.indexOf('-->', cursor + 4);
+      if (end === -1) return '';
+      cursor = end + 3;
+      continue;
+    }
+    if (/^<!doctype\b/i.test(source.slice(cursor, cursor + 16))) {
+      const end = source.indexOf('>', cursor + 9);
+      if (end === -1) return '';
+      cursor = end + 1;
+      continue;
+    }
+    break;
+  }
+  return source.slice(cursor);
+}
+
+/**
+ * Resolve whether a Markdown fence language + body should use a visual preview
+ * layer (`'html'` or `'svg'`), including `htm`/`xhtml`/`svg+xml` aliases and
+ * root-element `<svg>` sniffing inside `xml` fences.
+ */
+export function resolveVisualFenceKind(lang: string, code: string): 'html' | 'svg' | null {
   const normalized = lang.trim().toLowerCase();
-  if (normalized === 'html') return 'html';
-  if (normalized === 'svg') return 'svg';
+  if (HTML_FENCE_ALIASES.has(normalized)) return 'html';
+  if (SVG_FENCE_ALIASES.has(normalized)) return 'svg';
+  if (normalized === 'xml') {
+    const root = stripXmlProlog(code);
+    if (/^<svg(?=[\s/>]|$)/i.test(root)) {
+      return 'svg';
+    }
+  }
+  return null;
+}
+
+/** Classify a lowercased fence language (and optional body for XML `<svg>` sniffing) into a content category. */
+export function classifyContentCategory(lang: string, code = ''): ContentCategory {
+  const visual = resolveVisualFenceKind(lang, code);
+  if (visual !== null) return visual;
+  const normalized = lang.trim().toLowerCase();
   if (MARKDOWN_LANGS.has(normalized)) return 'markdown';
   if (DATA_LANGS.has(normalized)) return 'data';
   if (DIFF_LANGS.has(normalized)) return 'diff';
@@ -667,10 +728,10 @@ export function analyzeCodeComplexity(lang: string, code: string, meta?: string)
 
 /** Unified complexity analyzer dispatching HTML, SVG, and general code/document fences. */
 export function analyzeFenceComplexity(lang: string, code: string, meta?: string): ContentComplexityAnalysis {
-  const normalized = lang.trim().toLowerCase();
-  if (normalized === 'html') return analyzeHtmlComplexity(code, meta);
-  if (normalized === 'svg') return analyzeSvgComplexity(code, meta);
-  return analyzeCodeComplexity(normalized, code, meta);
+  const visual = resolveVisualFenceKind(lang, code);
+  if (visual === 'html') return analyzeHtmlComplexity(code, meta);
+  if (visual === 'svg') return analyzeSvgComplexity(code, meta);
+  return analyzeCodeComplexity(lang.trim().toLowerCase(), code, meta);
 }
 
 /**
@@ -689,13 +750,14 @@ export function shouldCollapseWhileStreaming(lang: string, code: string, meta?: 
   const normalized = lang.trim().toLowerCase();
   if (normalized === 'math') return false;
 
-  if (normalized === 'html') {
+  const visual = resolveVisualFenceKind(normalized, code);
+  if (visual === 'html') {
     if (FULL_DOC_RE.test(code)) return true;
     if (HTML_TAG_RE.test(code) && /<(?:head|style|body)\b/i.test(code)) return true;
     return analyzeHtmlComplexity(code, meta).isComplex;
   }
 
-  if (normalized === 'svg') {
+  if (visual === 'svg') {
     const vb = SVG_VIEWBOX_RE.exec(code);
     if (vb !== null) {
       const w = Number.parseFloat(vb[1] ?? '0') || 0;
@@ -733,13 +795,14 @@ export function deriveFenceDocumentTitle(lang: string, code: string, meta?: stri
     }
   }
 
-  if (normalized === 'html' || normalized === 'svg') {
+  const visual = resolveVisualFenceKind(normalized, code);
+  if (visual === 'html' || visual === 'svg') {
     const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(code);
     const tagTitle = titleTag?.[1] !== undefined ? cleanTitleText(titleTag[1]) : '';
     if (tagTitle.length > 0 && !GENERIC_TITLES.has(tagTitle.toLowerCase())) {
       return tagTitle;
     }
-    if (normalized === 'html') {
+    if (visual === 'html') {
       const headingTag = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(code);
       const headingTitle = headingTag?.[1] !== undefined ? cleanTitleText(headingTag[1]) : '';
       if (headingTitle.length > 0) return headingTitle;

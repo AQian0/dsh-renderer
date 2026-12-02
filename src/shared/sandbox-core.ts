@@ -134,8 +134,30 @@ export interface ArtifactRecord {
   readonly sessionId?: string | undefined;
 }
 
-/** Resource URI prefix used for right-Sidebar artifact tabs. */
+/** Resource protocol name owned by `@aqian0/dsh-renderer` (`dsh-resource://dsh-renderer/...`). */
+export const ARTIFACT_RESOURCE_PROTOCOL = 'dsh-renderer';
+
+/** Resource URI prefix used for in-memory / fence-backed right-Sidebar artifact tabs. */
 export const ARTIFACT_RESOURCE_PREFIX = 'dsh-resource://dsh-renderer/artifact/';
+
+/** Resource URI prefix used for durable Session-backed `render_artifact` tool-call tabs. */
+export const ARTIFACT_CALL_RESOURCE_PREFIX = 'dsh-resource://dsh-renderer/call/';
+
+/** Session coordinate encoding used in durable `render_artifact` resource addresses. */
+export type ArtifactSessionAddress =
+  | { readonly kind: 'session'; readonly sessionId: string }
+  | {
+      readonly kind: 'subagent';
+      readonly parentSessionId: string;
+      readonly childSessionId: string;
+      readonly mode: 'one-shot' | 'continuable' | 'unknown';
+    };
+
+/** Parsed durable `render_artifact` call resource address. */
+export interface ArtifactCallAddress {
+  readonly session: ArtifactSessionAddress;
+  readonly callId: string;
+}
 
 /** Build a canonical `dsh-resource://` address for one Artifact id. */
 export function artifactAddressFor(id: string): string {
@@ -146,12 +168,63 @@ export function artifactAddressFor(id: string): string {
 export function parseArtifactAddress(address: string): string | null {
   if (!address.startsWith(ARTIFACT_RESOURCE_PREFIX)) return null;
   const raw = address.slice(ARTIFACT_RESOURCE_PREFIX.length);
-  if (raw.length === 0) return null;
+  if (raw.length === 0 || raw.includes('/') || raw.includes('?') || raw.includes('#')) return null;
   try {
-    return decodeURIComponent(raw);
+    const decoded = decodeURIComponent(raw);
+    return decoded.length > 0 ? decoded : null;
   } catch {
     return null;
   }
+}
+
+/** Build a durable Session-backed `dsh-resource://` address for one `render_artifact` call. */
+export function artifactCallAddressFor(target: ArtifactCallAddress): string {
+  const { session, callId } = target;
+  const parts =
+    session.kind === 'session'
+      ? [session.sessionId, callId]
+      : ['subagent', session.parentSessionId, session.childSessionId, session.mode, callId];
+  return `${ARTIFACT_CALL_RESOURCE_PREFIX}${parts.map(encodeURIComponent).join('/')}`;
+}
+
+/** Parse and validate a durable `dsh-resource://dsh-renderer/call/...` address. */
+export function parseArtifactCallAddress(address: string): ArtifactCallAddress | null {
+  if (!address.startsWith(ARTIFACT_CALL_RESOURCE_PREFIX)) return null;
+  const raw = address.slice(ARTIFACT_CALL_RESOURCE_PREFIX.length);
+  if (raw.length === 0 || raw.includes('?') || raw.includes('#')) return null;
+  try {
+    const parts = raw.split('/').map((part) => decodeURIComponent(part));
+    if (parts.some((part) => part.length === 0)) return null;
+    if (parts.length === 2) {
+      return {
+        session: { kind: 'session', sessionId: parts[0]! },
+        callId: parts[1]!,
+      };
+    }
+    if (
+      parts.length === 5 &&
+      parts[0] === 'subagent' &&
+      (parts[3] === 'one-shot' || parts[3] === 'continuable' || parts[3] === 'unknown')
+    ) {
+      return {
+        session: {
+          kind: 'subagent',
+          parentSessionId: parts[1]!,
+          childSessionId: parts[2]!,
+          mode: parts[3],
+        },
+        callId: parts[4]!,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Return whether `address` is a well-formed artifact or call resource owned by `@aqian0/dsh-renderer`. */
+export function isArtifactResourceAddress(address: string): boolean {
+  return parseArtifactAddress(address) !== null || parseArtifactCallAddress(address) !== null;
 }
 
 /**
@@ -161,6 +234,7 @@ export function parseArtifactAddress(address: string): string | null {
 export class ArtifactStore {
   private readonly maxEntries: number;
   private readonly records = new Map<string, ArtifactRecord>();
+  private readonly addressIndex = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   private modalArtifactId: string | null = null;
   private seq = 0;
@@ -172,6 +246,7 @@ export class ArtifactStore {
   /** Insert or update an artifact, returning the stored record. */
   put(input: {
     readonly id?: string | undefined;
+    readonly address?: string | undefined;
     readonly kind: ArtifactKind;
     readonly lang?: string | undefined;
     readonly title: string;
@@ -179,25 +254,35 @@ export class ArtifactStore {
     readonly sessionId?: string | undefined;
   }): ArtifactRecord {
     const id = input.id ?? `a-${++this.seq}`;
+    const address = input.address ?? artifactAddressFor(id);
     const record: ArtifactRecord = {
       id,
-      address: artifactAddressFor(id),
+      address,
       kind: input.kind,
       lang: input.lang,
       title: input.title,
       code: input.code,
       sessionId: input.sessionId,
     };
-    if (this.records.has(id)) {
+    const previous = this.records.get(id);
+    if (previous !== undefined) {
       this.records.delete(id);
+      if (this.addressIndex.get(previous.address) === id) {
+        this.addressIndex.delete(previous.address);
+      }
     } else {
       while (this.records.size >= this.maxEntries) {
         const oldest = this.records.keys().next().value;
         if (oldest === undefined) break;
+        const evicted = this.records.get(oldest);
         this.records.delete(oldest);
+        if (evicted !== undefined && this.addressIndex.get(evicted.address) === oldest) {
+          this.addressIndex.delete(evicted.address);
+        }
       }
     }
     this.records.set(id, record);
+    this.addressIndex.set(address, id);
     this.emit();
     return record;
   }
@@ -207,8 +292,12 @@ export class ArtifactStore {
     return this.records.get(id);
   }
 
-  /** Look up one artifact by its `dsh-resource://` address. */
+  /** Look up one artifact by its `dsh-resource://` address (`/artifact/...` or `/call/...`). */
   getByAddress(address: string): ArtifactRecord | undefined {
+    const indexedId = this.addressIndex.get(address);
+    if (indexedId !== undefined) {
+      return this.records.get(indexedId);
+    }
     const id = parseArtifactAddress(address);
     return id === null ? undefined : this.records.get(id);
   }
@@ -243,6 +332,7 @@ export class ArtifactStore {
   /** Drop all artifacts and listeners on plugin teardown. */
   clear(): void {
     this.records.clear();
+    this.addressIndex.clear();
     this.modalArtifactId = null;
     this.emit();
   }
