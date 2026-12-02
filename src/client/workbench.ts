@@ -14,7 +14,7 @@ import {
   fileExtensionForFence,
   formatFenceLanguageLabel,
 } from '../shared/content-complexity.ts';
-import { ARTIFACT_RESOURCE_PREFIX, type ArtifactRecord } from '../shared/sandbox-core.ts';
+import { ARTIFACT_RESOURCE_PROTOCOL, isArtifactResourceAddress, type ArtifactRecord } from '../shared/sandbox-core.ts';
 import { copyTextToClipboard, createHighlightedCodeViewComponent } from './code-view.ts';
 import { renderIcon, type IconName } from './icons.ts';
 import { createHtmlSandboxComponent, downloadTextFile } from './sandbox.ts';
@@ -53,6 +53,7 @@ function createArtifactViewComponent(env: ClientEnv) {
 
   return function ArtifactView(props: {
     readonly record: ArtifactRecord | undefined;
+    readonly resourceStatus?: 'none' | 'loading' | 'live' | 'failed' | undefined;
     readonly onClose?: (() => void) | undefined;
   }): unknown {
     const [view, setView] = React.useState<'preview' | 'code'>('preview');
@@ -69,7 +70,13 @@ function createArtifactViewComponent(env: ClientEnv) {
     }, []);
 
     if (props.record === undefined) {
-      return h('div', { className: 'dshr-sleeping' }, t('artifactMissing'));
+      const emptyCopy =
+        props.resourceStatus === 'loading'
+          ? t('artifactLoading')
+          : props.resourceStatus === 'failed'
+            ? t('artifactNotFound')
+            : t('artifactMissing');
+      return h('div', { className: 'dshr-sleeping', role: 'status' }, emptyCopy);
     }
 
     const record = props.record;
@@ -260,7 +267,7 @@ export function registerWorkbench(ctx: ClientContext, env: ClientEnv): () => voi
   const ArtifactView = createArtifactViewComponent(env);
   const disposers: Array<() => void> = [];
 
-  // 1. Optional right-Sidebar tab registration (`dsh-resource://dsh-renderer/artifact/**`).
+  // 1. Optional right-Sidebar tab registration (`dsh-resource://dsh-renderer/**`).
   if (env.config.enableWorkbench) {
     const resolveTabAddress = (props: SidebarRightTabProps): string => {
       const tab = props.useTabInfo?.()?.tab;
@@ -269,15 +276,18 @@ export function registerWorkbench(ctx: ClientContext, env: ClientEnv): () => voi
 
     const SidebarArtifactTab = (props: SidebarRightTabProps): unknown => {
       useArtifactStoreTick(env);
-      const record = artifacts.getByAddress(resolveTabAddress(props));
-      return h(ArtifactView, { record });
+      const address = resolveTabAddress(props);
+      const resource = props.useResource?.(address);
+      const record = resource?.value ?? artifacts.getByAddress(address);
+      return h(ArtifactView, { record, resourceStatus: resource?.status });
     };
 
     const SidebarArtifactTitle = (props: SidebarRightTabProps): unknown => {
       useArtifactStoreTick(env);
       const tab = props.useTabInfo?.()?.tab;
       const address = tab?.navigation?.address ?? tab?.contentId ?? '';
-      const record = artifacts.getByAddress(address);
+      const resource = props.useResource?.(address);
+      const record = resource?.value ?? artifacts.getByAddress(address);
       const iconName = iconForArtifact(record);
       const label = record?.title ?? tab?.title ?? t('artifactTabTitle');
       return h(
@@ -297,8 +307,9 @@ export function registerWorkbench(ctx: ClientContext, env: ClientEnv): () => voi
         tabsRegistry.register({
           id: WORKBENCH_TAB_ID,
           kind: WORKBENCH_TAB_KIND,
-          patterns: [`${ARTIFACT_RESOURCE_PREFIX}**`],
+          patterns: [`dsh-resource://${ARTIFACT_RESOURCE_PROTOCOL}/**`],
           priority: 'extension',
+          canOpen: isArtifactResourceAddress,
           title: (address: string) => artifacts.getByAddress(address)?.title ?? t('artifactTabTitle'),
           keepMounted: false,
         }),

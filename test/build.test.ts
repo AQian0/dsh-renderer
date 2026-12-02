@@ -556,7 +556,7 @@ test('the client bundle survives re-execution as a classic script without leakin
     'zh and en dictionaries must carry identical keys',
   );
 
-  // Verify fence layers (keyed html/svg + wildcard complex overflow), workbench tab + title, modal, and turnTail are registered.
+  // Verify fence layers (keyed html/htm/xhtml + svg/svg+xml/xml + wildcard complex overflow), workbench tab + title, modal, and turnTail are registered.
   const fenceRegistrations = registeredSlots.filter(
     (entry) => entry.definition['name'] === 'conversation.chat.markdown.fence',
   );
@@ -564,7 +564,7 @@ test('the client bundle survives re-execution as a classic script without leakin
     .map((entry) => entry.definition['key'])
     .filter((key): key is string => typeof key === 'string')
     .sort();
-  assert.deepEqual(keyedFenceKeys, ['html', 'svg']);
+  assert.deepEqual(keyedFenceKeys, ['htm', 'html', 'svg', 'svg+xml', 'xhtml', 'xml']);
   const wildcardFenceEntry = fenceRegistrations.find((entry) => entry.definition['key'] === undefined);
   assert.ok(typeof wildcardFenceEntry?.component === 'function', 'wildcard complex-overflow fence layer is registered');
   assert.ok(registeredSlots.some((entry) => entry.definition['name'] === 'shell.overlay'));
@@ -581,12 +581,30 @@ test('the client bundle survives re-execution as a classic script without leakin
   // Verify simple HTML renders inline while complex HTML, SVG, and code render Document Expand Cards that open the Sidebar.
   const htmlFenceEntry = fenceRegistrations.find((entry) => entry.definition['key'] === 'html');
   const svgFenceEntry = fenceRegistrations.find((entry) => entry.definition['key'] === 'svg');
+  const xmlFenceEntry = fenceRegistrations.find((entry) => entry.definition['key'] === 'xml');
   assert.ok(typeof htmlFenceEntry?.component === 'function');
   assert.ok(typeof svgFenceEntry?.component === 'function');
+  assert.ok(typeof xmlFenceEntry?.component === 'function');
   type VNode = { type?: unknown; props?: Record<string, unknown>; children?: unknown[] };
   const renderHtmlFence = htmlFenceEntry.component as (props: Record<string, unknown>) => VNode;
   const renderSvgFence = svgFenceEntry.component as (props: Record<string, unknown>) => VNode;
+  const renderXmlFence = xmlFenceEntry.component as (props: Record<string, unknown>) => unknown;
   const renderWildcardFence = wildcardFenceEntry.component as (props: Record<string, unknown>) => unknown;
+
+  // XML containing `<svg>` renders visually, whereas ordinary XML passes through untouched.
+  const plainXmlChild = { type: 'pre', props: {}, children: ['plain-xml'] };
+  assert.equal(
+    renderXmlFence({ lang: 'xml', code: '<config><item>1</item></config>', streaming: false, children: plainXmlChild }),
+    plainXmlChild,
+  );
+  const xmlSvgTree = renderXmlFence({
+    lang: 'xml',
+    code: '<?xml version="1.0"?><svg viewBox="0 0 100 100"><circle r="20"/></svg>',
+    streaming: false,
+    children: plainXmlChild,
+  }) as VNode;
+  assert.equal(xmlSvgTree.props?.['className'], 'dshr-card');
+  assert.equal(xmlSvgTree.props?.['data-dshr-fence'], 'svg');
 
   const simpleTree = renderHtmlFence({ lang: 'html', code: '<div>Simple badge</div>', streaming: false });
   assert.equal(simpleTree.props?.['className'], 'dshr-card');
@@ -736,4 +754,83 @@ test('the client bundle survives re-execution as a classic script without leakin
     assert.doesNotThrow(cleanup);
   }
   assert.doesNotThrow(() => clientModule.apply?.({}));
+
+  // Verify bundled client promotes `render_artifact` via `uiConversation` + `ctx.resources` when present.
+  const promotedDefs: Array<Record<string, unknown>> = [];
+  const registeredResources: Array<{ protocol?: string; open?: unknown }> = [];
+  const promotedSlots: Array<{ definition: Record<string, unknown>; component: unknown }> = [];
+  const promotedCleanups: Array<() => void> = [];
+
+  clientModule.apply?.({
+    locale: {
+      register: () => () => {},
+      bind: () => (key: string) => key,
+    },
+    slots: {
+      inject: (_name: string, cb: () => unknown) => cb(),
+      register: (definition: Record<string, unknown>, component: unknown) => {
+        promotedSlots.push({ definition, component });
+        return () => {};
+      },
+    },
+    get: (service: string) => {
+      if (service === 'uiConversation') {
+        return {
+          events: {
+            register: (def: Record<string, unknown>) => {
+              promotedDefs.push(def);
+              return () => {};
+            },
+          },
+        };
+      }
+      if (service === 'resources') {
+        return {
+          register: (provider: { protocol?: string; open?: unknown }) => {
+            registeredResources.push(provider);
+            return () => {};
+          },
+        };
+      }
+      return undefined;
+    },
+    on: () => () => {},
+    effect: (body: () => unknown) => {
+      const cleanup = body();
+      if (typeof cleanup === 'function') promotedCleanups.push(cleanup as () => void);
+    },
+  });
+
+  assert.equal(promotedDefs.length, 1);
+  assert.equal(promotedDefs[0]?.['kind'], 'dsh-renderer:artifact');
+  assert.equal(registeredResources.length, 1);
+  assert.equal(registeredResources[0]?.protocol, 'dsh-renderer');
+  assert.ok(
+    promotedSlots.some(
+      (entry) =>
+        entry.definition['name'] === 'conversation.chat.node' && entry.definition['key'] === 'dsh-renderer:artifact',
+    ),
+    'promoted conversation.chat.node renderer is registered',
+  );
+  const promotedToolView = promotedSlots.find(
+    (entry) => entry.definition['name'] === 'tool.call.toolview' && entry.definition['key'] === 'render_artifact',
+  );
+  assert.ok(typeof promotedToolView?.component === 'function');
+  const compactReceipt = (promotedToolView.component as (props: Record<string, unknown>) => VNode)({
+    phase: 'result',
+    callId: 'c-promoted',
+    toolName: 'render_artifact',
+    block: {
+      kind: 'tool-result',
+      isError: false,
+      call: {
+        name: 'render_artifact',
+        argsRaw: JSON.stringify({ title: 'Compact Receipt', kind: 'svg', content: '<svg/>' }),
+      },
+    },
+  });
+  assert.equal(compactReceipt.props?.['className'], 'dshr-tool-receipt');
+  for (const cleanup of promotedCleanups) {
+    assert.doesNotThrow(cleanup);
+  }
 });

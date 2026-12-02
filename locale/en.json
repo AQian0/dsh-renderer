@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Custom renderer",
-    "description": "First-class render_artifact streaming cards, sandboxed HTML/SVG previews, right-Sidebar workbench for complex content, and inline visual media fallback for DeepSeek Harness."
+    "description": "First-class render_artifact streaming cards outside process folding, bundled visual-artifact skill, persistent Sidebar recovery, sandboxed HTML/SVG previews, and inline visual media fallback for DeepSeek Harness."
   }
 }

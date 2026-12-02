@@ -21,6 +21,7 @@ import {
   classifyContentCategory,
   computeArtifactId,
   deriveFenceDocumentTitle,
+  resolveVisualFenceKind,
   shouldCollapseWhileStreaming,
 } from '../shared/content-complexity.ts';
 import type { ArtifactKind } from '../shared/sandbox-core.ts';
@@ -49,7 +50,9 @@ export function createFenceLayerComponent(env: ClientEnv) {
   const HighlightedCodeView = createHighlightedCodeViewComponent(env);
 
   return function VisualFenceLayer(props: FenceSlotProps): unknown {
-    const isSvg = props.lang === 'svg';
+    const resolvedKind = resolveVisualFenceKind(props.lang, props.code);
+    const isVisual = resolvedKind !== null;
+    const isSvg = resolvedKind === 'svg';
     const kind: 'html' | 'svg' = isSvg ? 'svg' : 'html';
     const [view, setView] = React.useState<'preview' | 'code'>(config.defaultView);
     const [mountedPreview, setMountedPreview] = React.useState<boolean>(config.defaultView === 'preview');
@@ -65,10 +68,10 @@ export function createFenceLayerComponent(env: ClientEnv) {
     }
 
     const streamingCollapse = React.useMemo(() => {
-      if (!props.streaming || !config.complexContentToSidebar) return false;
+      if (!isVisual || !props.streaming || !config.complexContentToSidebar) return false;
       if (collapsedDuringStreamRef.current) return true;
       return shouldCollapseWhileStreaming(kind, props.code, props.meta);
-    }, [props.streaming, kind, props.code, props.meta]);
+    }, [isVisual, props.streaming, kind, props.code, props.meta]);
     if (streamingCollapse) {
       collapsedDuringStreamRef.current = true;
     } else if (!props.streaming) {
@@ -76,30 +79,33 @@ export function createFenceLayerComponent(env: ClientEnv) {
     }
 
     const complexity = React.useMemo(
-      () => (!props.streaming ? analyzeFenceComplexity(kind, props.code, props.meta) : null),
-      [kind, props.streaming, props.code, props.meta],
+      () => (isVisual && !props.streaming ? analyzeFenceComplexity(kind, props.code, props.meta) : null),
+      [isVisual, kind, props.streaming, props.code, props.meta],
     );
-    const useDocumentCard = !props.streaming && config.complexContentToSidebar && complexity?.isComplex === true;
+    const useDocumentCard =
+      isVisual && !props.streaming && config.complexContentToSidebar && complexity?.isComplex === true;
 
     const artifactId = React.useMemo(
-      () => (props.streaming ? '' : computeArtifactId(kind, props.code, kind)),
-      [props.streaming, kind, props.code],
+      () => (!isVisual || props.streaming ? '' : computeArtifactId(kind, props.code, kind)),
+      [isVisual, props.streaming, kind, props.code],
     );
     const title = React.useMemo(
       () =>
-        deriveFenceDocumentTitle(
-          kind,
-          props.code,
-          props.meta,
-          useDocumentCard || streamingCollapse ? fallbackDocumentTitle(env, kind, kind) : kind,
-        ),
-      [kind, props.code, props.meta, useDocumentCard, streamingCollapse],
+        isVisual
+          ? deriveFenceDocumentTitle(
+              kind,
+              props.code,
+              props.meta,
+              useDocumentCard || streamingCollapse ? fallbackDocumentTitle(env, kind, kind) : kind,
+            )
+          : props.lang,
+      [isVisual, kind, props.lang, props.code, props.meta, useDocumentCard, streamingCollapse],
     );
 
     // Pre-hydrate settled complex artifacts into ArtifactStore so restored right-Sidebar
     // tabs reconnect automatically after a page reload.
     React.useEffect(() => {
-      if (!useDocumentCard || artifactId.length === 0) return;
+      if (!isVisual || !useDocumentCard || artifactId.length === 0) return;
       if (utf8ByteLength(props.code) > config.maxContentBytes) return;
       const existing = artifacts.get(artifactId);
       if (existing !== undefined && existing.code === props.code && existing.title === title) return;
@@ -111,13 +117,19 @@ export function createFenceLayerComponent(env: ClientEnv) {
         code: props.code,
         sessionId: props.sessionId,
       });
-    }, [useDocumentCard, artifactId, kind, title, props.code, props.sessionId]);
+    }, [isVisual, useDocumentCard, artifactId, kind, title, props.code, props.sessionId]);
 
     React.useEffect(() => {
       return () => {
         if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
       };
     }, []);
+
+    // Plain XML (without a root `<svg>` element) passes through untouched to the default
+    // code block or wildcard complexity layer.
+    if (!isVisual) {
+      return props.children ?? null;
+    }
 
     const selectView = (next: 'preview' | 'code'): void => {
       if (next === 'preview' && !mountedPreview) setMountedPreview(true);
@@ -352,7 +364,8 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
 
   return function ComplexFenceOverflowLayer(props: FenceSlotProps): unknown {
     const normalizedLang = (props.lang ?? '').trim().toLowerCase();
-    const skipForVisualLayer = handledVisualLangs.has(normalizedLang);
+    const resolvedVisualKind = resolveVisualFenceKind(normalizedLang, props.code);
+    const skipForVisualLayer = resolvedVisualKind !== null && handledVisualLangs.has(resolvedVisualKind);
     const collapsedDuringStreamRef = React.useRef<boolean>(false);
 
     const streamingCollapse = React.useMemo(() => {
@@ -374,12 +387,12 @@ export function createComplexOverflowLayerComponent(env: ClientEnv, handledVisua
       [skipForVisualLayer, props.streaming, normalizedLang, props.code, props.meta],
     );
 
-    const artifactKind: ArtifactKind = normalizedLang === 'html' ? 'html' : normalizedLang === 'svg' ? 'svg' : 'code';
+    const artifactKind: ArtifactKind = resolvedVisualKind ?? 'code';
 
     const shouldCollapse =
       complexity !== null && complexity.isComplex && utf8ByteLength(props.code) <= config.maxContentBytes;
 
-    const category = complexity?.category ?? classifyContentCategory(normalizedLang);
+    const category = complexity?.category ?? classifyContentCategory(normalizedLang, props.code);
 
     const artifactId = React.useMemo(
       () => (shouldCollapse ? computeArtifactId(artifactKind, props.code, normalizedLang) : ''),

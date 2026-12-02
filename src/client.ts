@@ -9,14 +9,29 @@
  */
 
 import { RENDERER_CONFIG_GLOBAL, normalizeClientConfig } from './shared/config-defaults.ts';
-import { ArtifactStore, SandboxLruPool } from './shared/sandbox-core.ts';
+import { ArtifactStore, SandboxLruPool, artifactCallAddressFor } from './shared/sandbox-core.ts';
+import {
+  ARTIFACT_CHAT_NODE_KIND,
+  createArtifactChatNodeComponent,
+  createArtifactNodeDefinition,
+} from './client/artifact-node.ts';
+import { createArtifactResourceProvider } from './client/artifact-resource.ts';
 import { ARTIFACT_TOOL_NAME, createArtifactToolViewComponent } from './client/artifact-toolview.ts';
 import { createComplexOverflowLayerComponent, createFenceLayerComponent } from './client/fence-layer.ts';
 import { DICTIONARIES, EN_DICT, LOCALE_NAMESPACE, type LocaleKey } from './client/locales.ts';
 import { injectRendererStyles } from './client/styles.ts';
 import { createThemeBridge } from './client/theme.ts';
 import { createTurnMediaComponent } from './client/turn-media.ts';
-import type { ClientContext, ClientEnv, ClientSidebarRightService, ReactRuntime } from './client/types.ts';
+import type {
+  ClientContext,
+  ClientEnv,
+  ClientRemoteService,
+  ClientResourcesService,
+  ClientSessionsService,
+  ClientSidebarRightService,
+  ClientUiConversationService,
+  ReactRuntime,
+} from './client/types.ts';
 import { registerWorkbench } from './client/workbench.ts';
 
 /** Module id the host resolves this client bundle under (must equal package name). */
@@ -128,9 +143,60 @@ function createApply(hostRequire: RequireFn) {
       'dsh-renderer: runtime-state',
     );
 
+    let artifactNodePromoted = false;
+
+    const resolveCallAddress: NonNullable<ClientEnv['resolveCallAddress']> = (sessionId, callId) => {
+      if (sessionId === undefined || sessionId.length === 0 || callId.length === 0) return undefined;
+      try {
+        const sessions = ctx.get?.('sessions') as ClientSessionsService | undefined;
+        const child = sessions?.subagentAddress?.(sessionId);
+        const session =
+          child === undefined
+            ? ({ kind: 'session', sessionId } as const)
+            : ({
+                kind: 'subagent',
+                parentSessionId: child.parentSessionId,
+                childSessionId: child.childSessionId,
+                mode: child.mode,
+              } as const);
+        return artifactCallAddressFor({ session, callId });
+      } catch {
+        return artifactCallAddressFor({ session: { kind: 'session', sessionId }, callId });
+      }
+    };
+
+    const isSessionOnScreen: NonNullable<ClientEnv['isSessionOnScreen']> = (sessionId) => {
+      if (sessionId === undefined || sessionId.length === 0) return true;
+      try {
+        const sidebarRight = ctx.get?.('sidebarRight') as ClientSidebarRightService | undefined;
+        if (sidebarRight?.mounted === undefined) return true;
+        const mounted = sidebarRight.mounted.getSnapshot();
+        if (mounted === undefined) return false;
+        if (mounted === sessionId) return true;
+        const sessions = ctx.get?.('sessions') as ClientSessionsService | undefined;
+        const child = sessions?.subagentAddress?.(sessionId);
+        return child !== undefined && child.parentSessionId === mounted;
+      } catch {
+        return true;
+      }
+    };
+
+    const subscribeSessionOnScreen: NonNullable<ClientEnv['subscribeSessionOnScreen']> = (listener) => {
+      try {
+        const sidebarRight = ctx.get?.('sidebarRight') as ClientSidebarRightService | undefined;
+        if (sidebarRight?.mounted !== undefined) {
+          return sidebarRight.mounted.subscribe(listener);
+        }
+      } catch {
+        // Optional service unavailable.
+      }
+      return () => {};
+    };
+
     const openArtifact: ClientEnv['openArtifact'] = (input) => {
       const record = artifacts.put({
         id: input.id,
+        address: input.address,
         kind: input.kind,
         lang: input.lang,
         title: input.title,
@@ -163,14 +229,21 @@ function createApply(hostRequire: RequireFn) {
       sandboxPool,
       artifacts,
       openArtifact,
+      resolveCallAddress,
+      isSessionOnScreen,
+      subscribeSessionOnScreen,
+      isArtifactNodePromoted: () => artifactNodePromoted,
     };
 
-    // 5. Register Markdown fence HOC layers (`html`, `svg`) and wildcard complex-content overflow.
+    // 5. Register Markdown fence HOC layers (`html`/`htm`/`xhtml`, `svg`/`svg+xml`/`xml`)
+    //    and wildcard complex-content overflow.
     const handledVisualLangs = new Set<string>();
     if (config.enableFencePreview && config.fenceLanguages.length > 0) {
       const FenceLayer = createFenceLayerComponent(env);
-      for (const lang of config.fenceLanguages) {
-        handledVisualLangs.add(lang);
+      const registeredSlotKeys = new Set<string>();
+      const registerFenceKey = (slotKey: string): void => {
+        if (registeredSlotKeys.has(slotKey)) return;
+        registeredSlotKeys.add(slotKey);
         runOwnedEffect(
           ctx,
           () =>
@@ -178,14 +251,26 @@ function createApply(hostRequire: RequireFn) {
               ctx.slots?.register(
                 {
                   name: 'conversation.chat.markdown.fence',
-                  key: lang,
-                  id: `@aqian0/dsh-renderer/fence/${lang}`,
+                  key: slotKey,
+                  id: `@aqian0/dsh-renderer/fence/${slotKey}`,
                 },
                 FenceLayer,
               ),
             ),
-          `dsh-renderer: fence/${lang}`,
+          `dsh-renderer: fence/${slotKey}`,
         );
+      };
+
+      for (const lang of config.fenceLanguages) {
+        handledVisualLangs.add(lang);
+        registerFenceKey(lang);
+        if (lang === 'html') {
+          registerFenceKey('htm');
+          registerFenceKey('xhtml');
+        } else if (lang === 'svg') {
+          registerFenceKey('svg+xml');
+          registerFenceKey('xml');
+        }
       }
     }
 
@@ -208,8 +293,70 @@ function createApply(hostRequire: RequireFn) {
       );
     }
 
-    // 6. Register custom `tool.call.toolview` card for `render_artifact`.
+    // 6. Promote `render_artifact` to a top-level `groupTree: 'turn'` Chat node so it stays
+    //    visible outside DSH Process Grouping / Whole-Turn Folding, and keep `tool.call.toolview`
+    //    as a compact receipt (or full fallback when `uiConversation` is absent).
     if (config.enableArtifactTool) {
+      const ArtifactChatNode = createArtifactChatNodeComponent(env);
+      const registerPromotedNode = (
+        targetCtx: ClientContext,
+        uiConversation: ClientUiConversationService,
+      ): (() => void) => {
+        if (typeof uiConversation.events?.register !== 'function') return () => {};
+        const disposers: Array<() => void> = [];
+        const definition = createArtifactNodeDefinition();
+        disposers.push(uiConversation.events.register(definition));
+        artifactNodePromoted = true;
+
+        const slots = targetCtx.slots ?? ctx.slots;
+        const stopNodeView = slots?.inject('conversation.chat.node', () =>
+          slots?.register(
+            {
+              name: 'conversation.chat.node',
+              key: ARTIFACT_CHAT_NODE_KIND,
+            },
+            ArtifactChatNode,
+          ),
+        );
+        if (typeof stopNodeView === 'function') {
+          disposers.push(stopNodeView);
+        }
+
+        return () => {
+          artifactNodePromoted = false;
+          for (const dispose of disposers.reverse()) {
+            try {
+              dispose();
+            } catch {
+              // Keep unwinding remaining registrations.
+            }
+          }
+        };
+      };
+
+      const uiConversation = ctx.get?.('uiConversation') as ClientUiConversationService | undefined;
+      if (uiConversation !== undefined && typeof uiConversation.events?.register === 'function') {
+        runOwnedEffect(ctx, () => registerPromotedNode(ctx, uiConversation), 'dsh-renderer: artifact-node');
+      } else if (typeof ctx.inject === 'function') {
+        runOwnedEffect(
+          ctx,
+          () => {
+            const fiber = ctx.inject?.(['uiConversation'], (scopedCtx) => {
+              const lateConv = scopedCtx.get?.('uiConversation') as ClientUiConversationService | undefined;
+              if (lateConv === undefined || typeof lateConv.events?.register !== 'function') return;
+              const cleanup = registerPromotedNode(scopedCtx, lateConv);
+              if (typeof scopedCtx.effect === 'function') {
+                scopedCtx.effect(() => cleanup, 'dsh-renderer: artifact-node');
+              }
+            }) as { dispose?: () => void } | undefined;
+            return () => {
+              fiber?.dispose?.();
+            };
+          },
+          'dsh-renderer: artifact-node-inject',
+        );
+      }
+
       const ArtifactToolView = createArtifactToolViewComponent(env);
       runOwnedEffect(
         ctx,
@@ -227,10 +374,47 @@ function createApply(hostRequire: RequireFn) {
       );
     }
 
-    // 7. Register right-Sidebar Artifact workbench + fullscreen modal fallback.
+    // 7. Register durable `ctx.resources` provider for `dsh-resource://dsh-renderer/**`.
+    const registerResourcesProvider = (targetCtx: ClientContext, resources: ClientResourcesService): (() => void) => {
+      if (typeof resources.register !== 'function') return () => {};
+      const provider = createArtifactResourceProvider({
+        artifacts,
+        maxContentBytes: config.maxContentBytes,
+        getRemoteSession: () => {
+          const remote = (targetCtx.get?.('remote') ?? ctx.get?.('remote')) as ClientRemoteService | undefined;
+          return remote?.session;
+        },
+      });
+      return resources.register(provider);
+    };
+
+    const resources = ctx.get?.('resources') as ClientResourcesService | undefined;
+    if (resources !== undefined && typeof resources.register === 'function') {
+      runOwnedEffect(ctx, () => registerResourcesProvider(ctx, resources), 'dsh-renderer: resources');
+    } else if (typeof ctx.inject === 'function') {
+      runOwnedEffect(
+        ctx,
+        () => {
+          const fiber = ctx.inject?.(['resources'], (scopedCtx) => {
+            const lateResources = scopedCtx.get?.('resources') as ClientResourcesService | undefined;
+            if (lateResources === undefined || typeof lateResources.register !== 'function') return;
+            const cleanup = registerResourcesProvider(scopedCtx, lateResources);
+            if (typeof scopedCtx.effect === 'function') {
+              scopedCtx.effect(() => cleanup, 'dsh-renderer: resources');
+            }
+          }) as { dispose?: () => void } | undefined;
+          return () => {
+            fiber?.dispose?.();
+          };
+        },
+        'dsh-renderer: resources-inject',
+      );
+    }
+
+    // 8. Register right-Sidebar Artifact workbench + fullscreen modal fallback.
     runOwnedEffect(ctx, () => registerWorkbench(ctx, env), 'dsh-renderer: workbench');
 
-    // 8. Register non-destructive `turnTail` fallback for raw HTML/SVG and data:image/* prose.
+    // 9. Register non-destructive `turnTail` fallback for raw HTML/SVG and data:image/* prose.
     if (config.enableTurnMediaFallback) {
       const TurnMedia = createTurnMediaComponent(env);
       runOwnedEffect(

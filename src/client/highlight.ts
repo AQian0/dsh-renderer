@@ -42,6 +42,7 @@ const SHIKI_LANG_ALIASES: Readonly<Record<string, string>> = {
   html: 'html',
   htm: 'html',
   svg: 'xml',
+  'svg+xml': 'xml',
   xml: 'xml',
   xhtml: 'xml',
   xsl: 'xml',

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "自定义渲染器",
-    "description": "面向 DeepSeek Harness 的原生 render_artifact 流式卡片工具、HTML/SVG 沙箱预览、高复杂度内容侧栏展开与行内媒体补齐插件。"
+    "description": "面向 DeepSeek Harness 的原生 render_artifact 常驻流式卡片、visual-artifact 技能、持久化侧栏恢复、HTML/SVG 沙箱预览与行内媒体补齐插件。"
   }
 }

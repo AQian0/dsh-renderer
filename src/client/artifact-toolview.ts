@@ -14,11 +14,13 @@
 import {
   classifyContentCategory,
   computeArtifactId,
+  formatByteSize,
   type ArtifactContentKind,
   type ContentCategory,
 } from '../shared/content-complexity.ts';
 import { utf8ByteLength } from '../shared/sanitize.ts';
-import { fallbackDocumentTitle, renderDocumentCard } from './document-card.ts';
+import { fallbackDocumentTitle, iconForCategory, renderDocumentCard } from './document-card.ts';
+import { renderIcon } from './icons.ts';
 import type { ClientEnv, ToolCallSlotProps } from './types.ts';
 
 /** Wire tool name matching `src/host/artifact-tool.ts`. */
@@ -70,12 +72,20 @@ function extractErrorMessage(block: ToolCallSlotProps['block']): string | undefi
 /** Create the React component registered into `tool.call.toolview` under `key: 'render_artifact'`. */
 export function createArtifactToolViewComponent(env: ClientEnv) {
   const { React, config, t, artifacts, openArtifact } = env;
+  const h = React.createElement;
   const autoOpenedCalls = new Set<string>();
 
   return function ArtifactToolView(props: ToolCallSlotProps): unknown {
     const { phase, block, callId, sessionId } = props;
     const isPreparing = phase === 'preparing';
     const isError = phase === 'result' && block.isError === true;
+    const promoted = env.isArtifactNodePromoted?.() === true;
+
+    // Remember whether this call was ever observed preparing (live) vs replayed from history.
+    const sawPreparingRef = React.useRef<boolean>(false);
+    if (isPreparing) {
+      sawPreparingRef.current = true;
+    }
 
     // Read top-level fields lazily through DSH's PartialArguments during every phase so
     // streaming updates trigger automatic re-publication when title/kind/content length moves.
@@ -124,6 +134,7 @@ export function createArtifactToolViewComponent(env: ClientEnv) {
       () => (!isPreparing && hasContent ? computeArtifactId(kind, content, lang) : ''),
       [isPreparing, hasContent, kind, content, lang],
     );
+    const callAddress = env.resolveCallAddress?.(sessionId, callId);
     const bytes = React.useMemo(() => (hasContent ? utf8ByteLength(content) : 0), [hasContent, content]);
     const lines = React.useMemo(() => (hasContent ? content.trim().split(/\r?\n/).length : 0), [hasContent, content]);
 
@@ -131,10 +142,11 @@ export function createArtifactToolViewComponent(env: ClientEnv) {
     // reloaded right-Sidebar tabs always find the exact artifact content.
     React.useEffect(() => {
       if (isPreparing || isError || !hasContent || artifactId.length === 0) return;
-      const existing = artifacts.get(artifactId);
+      const existing = callAddress !== undefined ? artifacts.getByAddress(callAddress) : artifacts.get(artifactId);
       if (existing === undefined || existing.code !== content || existing.title !== title) {
         artifacts.put({
           id: artifactId,
+          address: callAddress,
           kind,
           lang,
           title,
@@ -142,10 +154,19 @@ export function createArtifactToolViewComponent(env: ClientEnv) {
           sessionId,
         });
       }
-      if (config.autoOpenArtifact && phase === 'result' && !autoOpenedCalls.has(callId)) {
+      // When the promoted Chat node is active, it owns live auto-open; otherwise handle it here.
+      if (
+        !promoted &&
+        config.autoOpenArtifact &&
+        config.enableWorkbench &&
+        phase === 'result' &&
+        sawPreparingRef.current &&
+        !autoOpenedCalls.has(callId)
+      ) {
         autoOpenedCalls.add(callId);
         openArtifact({
           id: artifactId,
+          address: callAddress,
           kind,
           lang,
           title,
@@ -154,7 +175,74 @@ export function createArtifactToolViewComponent(env: ClientEnv) {
           destination: 'sidebar',
         });
       }
-    }, [isPreparing, isError, hasContent, artifactId, kind, lang, title, content, sessionId, phase, callId]);
+    }, [
+      isPreparing,
+      isError,
+      hasContent,
+      artifactId,
+      callAddress,
+      kind,
+      lang,
+      title,
+      content,
+      sessionId,
+      phase,
+      callId,
+      promoted,
+    ]);
+
+    const handleOpen = (): void => {
+      if (!hasContent || artifactId.length === 0) return;
+      openArtifact({
+        id: artifactId,
+        address: callAddress,
+        kind,
+        lang,
+        title,
+        code: content,
+        sessionId,
+        destination: 'sidebar',
+      });
+    };
+
+    // When the promoted `dsh-renderer:artifact` Chat node renders the full Document Card
+    // directly in the conversation stream, keep the process-group tool row compact so
+    // expanding process details never duplicates a second oversized card.
+    if (promoted) {
+      if (isError) {
+        const message = extractErrorMessage(block) ?? t('artifactError');
+        return h(
+          'div',
+          { className: 'dshr-tool-receipt', 'data-dshr-state': 'error', role: 'alert' },
+          renderIcon(React, iconForCategory(category), 14),
+          h('span', { className: 'dshr-tool-receipt-title' }, `${title} · ${message}`),
+        );
+      }
+      if (isPreparing || !hasContent) {
+        const sizeLabel =
+          streamingBytes !== undefined && streamingBytes > 0 ? ` · ${formatByteSize(streamingBytes)}` : '';
+        return h(
+          'div',
+          { className: 'dshr-tool-receipt', 'data-dshr-state': 'streaming', role: 'status' },
+          renderIcon(React, iconForCategory(category), 14),
+          h('span', { className: 'dshr-tool-receipt-title' }, `${title}${sizeLabel}`),
+        );
+      }
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'dshr-tool-receipt',
+          'data-dshr-state': 'ready',
+          title: t('openDocumentNamed', { title }),
+          'aria-label': t('openDocumentNamed', { title }),
+          onClick: handleOpen,
+        },
+        renderIcon(React, iconForCategory(category), 14),
+        h('span', { className: 'dshr-tool-receipt-title' }, `${title} · ${formatByteSize(bytes)}`),
+        h('span', { className: 'dshr-tool-receipt-action' }, t('artifactReceiptOpen')),
+      );
+    }
 
     if (isError) {
       return renderDocumentCard(env, {
@@ -183,17 +271,7 @@ export function createArtifactToolViewComponent(env: ClientEnv) {
       title,
       lines,
       bytes,
-      onOpen: () => {
-        openArtifact({
-          id: artifactId,
-          kind,
-          lang,
-          title,
-          code: content,
-          sessionId,
-          destination: 'sidebar',
-        });
-      },
+      onOpen: handleOpen,
     });
   };
 }

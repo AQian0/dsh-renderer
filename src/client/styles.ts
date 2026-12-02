@@ -468,6 +468,55 @@ export const RENDERER_STYLES = `
   color: var(--dsw-alias-state-error-primary, #ec1313);
 }
 
+.dshr-tool-receipt {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  margin: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #81858c);
+  font-family: var(--dsw-font-family, system-ui, -apple-system, sans-serif);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.dshr-tool-receipt[data-dshr-state="streaming"],
+.dshr-tool-receipt[data-dshr-state="error"] {
+  cursor: default;
+}
+
+.dshr-tool-receipt[data-dshr-state="error"] {
+  color: var(--dsw-alias-state-error-primary, #ec1313);
+}
+
+@media (hover: hover) {
+  .dshr-tool-receipt[data-dshr-state="ready"]:hover {
+    color: var(--dsw-alias-label-primary, inherit);
+    background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.05));
+  }
+}
+
+.dshr-tool-receipt-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.dshr-tool-receipt-action {
+  flex: none;
+  font-size: 11px;
+  color: var(--dsw-alias-state-business-primary, #4176e6);
+}
+
 @keyframes dshr-spin {
   to {
     transform: rotate(360deg);
