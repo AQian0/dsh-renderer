@@ -35,7 +35,9 @@ export interface RendererPluginConfig {
   readonly complexContentToSidebar: boolean;
   /** Register the `render_artifact` Host tool and prompt guidance so models emit standalone documents directly as streaming cards. */
   readonly enableArtifactTool: boolean;
-  /** Automatically open settled `render_artifact` cards in the right Sidebar without waiting for a click. */
+  /** Register the bundled `visual-artifact` DSH skill so agents load visual craft guidance on demand and users can invoke `/visual-artifact`. */
+  readonly enableArtifactSkill: boolean;
+  /** Automatically open newly completed live `render_artifact` results in the right Sidebar (historical replays stay click-to-open). */
   readonly autoOpenArtifact: boolean;
   /** Enable the non-destructive `turnTail` fallback for raw HTML/SVG and `data:image/*` prose media. */
   readonly enableTurnMediaFallback: boolean;
@@ -58,7 +60,8 @@ export const DEFAULT_RENDERER_CONFIG: RendererPluginConfig = Object.freeze({
   enableWorkbench: true,
   complexContentToSidebar: true,
   enableArtifactTool: true,
-  autoOpenArtifact: false,
+  enableArtifactSkill: true,
+  autoOpenArtifact: true,
   enableTurnMediaFallback: true,
   bridgeToolDataImages: false,
   maxContentBytes: 524_288,
@@ -120,6 +123,10 @@ export function normalizeClientConfig(raw: unknown): RendererPluginConfig {
       typeof input['enableArtifactTool'] === 'boolean'
         ? input['enableArtifactTool']
         : DEFAULT_RENDERER_CONFIG.enableArtifactTool,
+    enableArtifactSkill:
+      typeof input['enableArtifactSkill'] === 'boolean'
+        ? input['enableArtifactSkill']
+        : DEFAULT_RENDERER_CONFIG.enableArtifactSkill,
     autoOpenArtifact:
       typeof input['autoOpenArtifact'] === 'boolean'
         ? input['autoOpenArtifact']

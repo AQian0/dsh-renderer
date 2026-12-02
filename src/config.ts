@@ -52,13 +52,19 @@ export const Config = z.object({
     .boolean()
     .default(DEFAULT_RENDERER_CONFIG.enableArtifactTool)
     .description(
-      'Register the render_artifact tool and prompt guidance so models emit complex documents directly as cards.',
+      'Register the render_artifact tool and prompt guidance so models emit visual/interactive documents directly as cards.',
+    ),
+  enableArtifactSkill: z
+    .boolean()
+    .default(DEFAULT_RENDERER_CONFIG.enableArtifactSkill)
+    .description(
+      'Register the bundled visual-artifact skill in DSH so models load diagram/UI craft guidance on demand and users can invoke /visual-artifact.',
     ),
   autoOpenArtifact: z
     .boolean()
     .default(DEFAULT_RENDERER_CONFIG.autoOpenArtifact)
     .description(
-      'Automatically open settled render_artifact results in the right Sidebar instead of waiting for a click.',
+      'Automatically open newly completed live render_artifact results in the right Sidebar (historical replays remain click-to-open).',
     ),
   enableTurnMediaFallback: z
     .boolean()

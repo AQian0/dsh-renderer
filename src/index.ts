@@ -25,8 +25,9 @@ import {
   type FenceLanguage,
   type RendererPluginConfig,
 } from './config.ts';
+import { ARTIFACT_SKILL_REGISTRATION, type HostSkillsService } from './host/artifact-skill.ts';
 import {
-  ARTIFACT_PROMPT_SECTION,
+  createArtifactPromptSection,
   createRenderArtifactToolDefinition,
   type HostSystemPromptService,
   type HostToolsService,
@@ -90,7 +91,7 @@ export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}):
     (rawTable as GlobalIndexInjectionRow[]).push(row);
   });
 
-  // Register first-class `render_artifact` tool and system-prompt guidance when Host services exist.
+  // Register first-class `render_artifact` tool, tool-aware prompt guidance, and bundled skill.
   if (resolved.enableArtifactTool) {
     const toolDef = createRenderArtifactToolDefinition({ maxContentBytes: resolved.maxContentBytes });
     const registerOnTools = (target: HostExtensionContext): void => {
@@ -105,19 +106,35 @@ export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}):
     const registerPrompt = (target: HostExtensionContext): void => {
       const prompt = target.get?.('systemPrompt') as HostSystemPromptService | undefined;
       if (prompt === undefined || typeof prompt.section !== 'function') return;
+      const section = createArtifactPromptSection(() => target.get?.('tools') as HostToolsService | undefined);
       if (typeof target.effect === 'function') {
-        target.effect(() => prompt.section(ARTIFACT_PROMPT_SECTION), 'dsh-renderer: artifact prompt section');
+        target.effect(() => prompt.section(section), 'dsh-renderer: artifact prompt section');
       } else {
-        prompt.section(ARTIFACT_PROMPT_SECTION);
+        prompt.section(section);
+      }
+    };
+    const registerSkill = (target: HostExtensionContext): void => {
+      const skills = target.get?.('skills') as HostSkillsService | undefined;
+      if (skills === undefined || typeof skills.register !== 'function') return;
+      if (typeof target.effect === 'function') {
+        target.effect(() => skills.register(ARTIFACT_SKILL_REGISTRATION), 'dsh-renderer: visual-artifact skill');
+      } else {
+        skills.register(ARTIFACT_SKILL_REGISTRATION);
       }
     };
 
     if (typeof ext.inject === 'function') {
       ext.inject(['tools'], registerOnTools);
       ext.inject(['systemPrompt'], registerPrompt);
+      if (resolved.enableArtifactSkill) {
+        ext.inject(['skills'], registerSkill);
+      }
     } else {
       registerOnTools(ext);
       registerPrompt(ext);
+      if (resolved.enableArtifactSkill) {
+        registerSkill(ext);
+      }
     }
   }
 

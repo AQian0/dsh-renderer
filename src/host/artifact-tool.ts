@@ -20,8 +20,13 @@ export const ARTIFACT_TOOL_NAME = 'render_artifact';
 /** System-prompt section name registered on `ctx.systemPrompt`. */
 export const ARTIFACT_PROMPT_SECTION_NAME = 'dsh-renderer:artifact';
 
-/** Placement order beside built-in tool guidance (`TOOL_REPORT: 2900` .. `MCP_SERVERS: 3100`). */
-const ARTIFACT_PROMPT_ORDER = 2950;
+/**
+ * Placement order immediately after DSH's `DELIVERABLE_FILE_REFERENCES` (9000)
+ * and before `STRUCTURED_OUTPUT` (9900) / `HARNESS_SOURCE` (10000), so artifact
+ * guidance is not overshadowed by workspace file-delivery rules while remaining
+ * inside the reusable KV-cache prompt prefix.
+ */
+export const ARTIFACT_PROMPT_ORDER = 9050;
 
 const VALID_KINDS = new Set<ArtifactContentKind>(['html', 'svg', 'code']);
 
@@ -38,11 +43,23 @@ export interface RenderArtifactOutput {
 /** Structural subset of DSH's `ctx.tools` Host service. */
 export interface HostToolsService {
   register(definition: Record<string, unknown>): () => void;
+  get?(name: string, scope?: unknown, toolSet?: unknown): unknown;
+}
+
+/** Structural subset of `AssembleContext` passed by DSH's `ctx.systemPrompt`. */
+export interface HostPromptAssembleContext {
+  readonly scope?: unknown;
+  readonly toolSet?: unknown;
 }
 
 /** Structural subset of DSH's `ctx.systemPrompt` Host service. */
 export interface HostSystemPromptService {
-  section(section: { readonly name: string; readonly order: number; readonly text: string }): () => void;
+  section(section: {
+    readonly name: string;
+    readonly order: number;
+    readonly text: string | ((context: HostPromptAssembleContext) => string);
+    readonly interpolate?: boolean;
+  }): () => void;
 }
 
 /** Validate and normalize raw `render_artifact` tool arguments. */
@@ -105,7 +122,7 @@ export function createRenderArtifactToolDefinition(options: {
   return {
     name: ARTIFACT_TOOL_NAME,
     description:
-      'Publish a standalone interactive HTML document, complex SVG diagram, or long self-contained code/Markdown document as a clickable card that opens in the right Sidebar. Provide title, kind (and lang for code) before content so the card shows its header immediately while streaming.',
+      'Render a visual diagram (SVG), interactive web view/chart/prototype (HTML), or long self-contained document/code artifact directly as a prominent card in chat and in the right Sidebar, without writing workspace files. Pass title, kind (and lang for code) before content so the card streams with its header immediately.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -183,9 +200,46 @@ export function createRenderArtifactToolDefinition(options: {
   };
 }
 
-/** Concise system-prompt section steering the model to use `render_artifact` for heavy standalone output. */
+/** Prompt guidance steering natural, intent-driven use of `render_artifact`. */
+export const ARTIFACT_PROMPT_TEXT = [
+  'Use `render_artifact` proactively whenever a visual, interactive, or long self-contained artifact communicates the answer better than plain chat prose — even when the user does not mention HTML, SVG, or `render_artifact` explicitly:',
+  '- Diagrams (architecture, flowcharts, sequence/state machines, ER schemas, topologies, timelines, wireframes): prefer a crisp self-contained `svg` (or interactive `html`) artifact over ASCII art or raw Mermaid fences.',
+  '- Data visualizations, dashboards, calculators, simulations, algorithm visualizers, and UI prototypes: render a single-file self-contained `html` artifact.',
+  '- Long standalone specs, comparison reports, or multi-section code/Markdown documents meant for inspection in chat rather than saving to the project: render a `code` artifact.',
+  'Use `write`/`edit` (and `present` when delivering files) only for actual workspace files; use `render_artifact` for in-conversation visualization and exploration without cluttering the repository. Keep short snippets inline in Markdown, and do not repeat an artifact’s full source in a chat code fence after calling `render_artifact`.',
+].join('\n');
+
+/** Static system-prompt section retained for callers and tests inspecting the constant directly. */
 export const ARTIFACT_PROMPT_SECTION = {
   name: ARTIFACT_PROMPT_SECTION_NAME,
   order: ARTIFACT_PROMPT_ORDER,
-  text: 'When the user asks for a standalone interactive HTML page/app, a detailed SVG diagram, or a long self-contained code/Markdown document to inspect rather than save to the workspace, call `render_artifact` instead of printing a large code fence in chat prose. Keep short snippets and inline explanations in regular Markdown.',
+  text: ARTIFACT_PROMPT_TEXT,
+  interpolate: false,
 } as const;
+
+/**
+ * Create a tool-aware system-prompt section for `render_artifact`.
+ *
+ * Omits guidance automatically when `render_artifact` is restricted or shadowed
+ * for the assembling agent scope (`ctx.tools.get(name, scope, toolSet)`).
+ */
+export function createArtifactPromptSection(getTools?: () => HostToolsService | undefined): {
+  readonly name: string;
+  readonly order: number;
+  readonly text: (context: HostPromptAssembleContext) => string;
+  readonly interpolate: boolean;
+} {
+  return {
+    name: ARTIFACT_PROMPT_SECTION_NAME,
+    order: ARTIFACT_PROMPT_ORDER,
+    interpolate: false,
+    text(context: HostPromptAssembleContext): string {
+      const tools = getTools?.();
+      if (tools !== undefined && typeof tools.get === 'function') {
+        const visible = tools.get(ARTIFACT_TOOL_NAME, context.scope, context.toolSet);
+        if (visible === undefined) return '';
+      }
+      return ARTIFACT_PROMPT_TEXT;
+    },
+  };
+}

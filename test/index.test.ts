@@ -15,9 +15,12 @@ import {
   normalizeClientConfig,
   resolveConfig,
 } from '../src/index.ts';
+import { ARTIFACT_SKILL_NAME } from '../src/host/artifact-skill.ts';
 import {
+  ARTIFACT_PROMPT_ORDER,
   ARTIFACT_PROMPT_SECTION_NAME,
   ARTIFACT_TOOL_NAME,
+  createArtifactPromptSection,
   createRenderArtifactToolDefinition,
   type RenderArtifactOutput,
 } from '../src/host/artifact-tool.ts';
@@ -63,7 +66,8 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
     enableWorkbench: false,
     complexContentToSidebar: false,
     enableArtifactTool: false,
-    autoOpenArtifact: true,
+    enableArtifactSkill: false,
+    autoOpenArtifact: false,
     enableTurnMediaFallback: false,
     bridgeToolDataImages: true,
     maxContentBytes: 999_999_999,
@@ -77,12 +81,16 @@ test('normalizeClientConfig safely coerces untrusted browser global payloads', (
   assert.equal(normalized.enableWorkbench, false);
   assert.equal(normalized.complexContentToSidebar, false);
   assert.equal(normalized.enableArtifactTool, false);
-  assert.equal(normalized.autoOpenArtifact, true);
+  assert.equal(normalized.enableArtifactSkill, false);
+  assert.equal(normalized.autoOpenArtifact, false);
   assert.equal(normalized.enableTurnMediaFallback, false);
   assert.equal(normalized.bridgeToolDataImages, true);
   assert.equal(normalized.maxContentBytes, 16_777_216);
   assert.equal(normalized.inlineMaxHeight, 120);
   assert.equal(normalized.maxActiveSandboxes, 32);
+
+  assert.equal(DEFAULT_RENDERER_CONFIG.autoOpenArtifact, true);
+  assert.equal(DEFAULT_RENDERER_CONFIG.enableArtifactSkill, true);
 });
 
 test('apply injects normalized config into webserver/index-inject table', () => {
@@ -241,9 +249,10 @@ test('createRenderArtifactToolDefinition validates inputs and returns determinis
   );
 });
 
-test('apply registers render_artifact tool and prompt section when Host services exist', async () => {
+test('apply registers render_artifact tool, tool-aware prompt section, and bundled skill when Host services exist', async () => {
   const registeredTools: Array<Record<string, unknown>> = [];
   const registeredSections: Array<Record<string, unknown>> = [];
+  const registeredSkills: Array<Record<string, unknown>> = [];
   let disposedCount = 0;
 
   const ctx = new Context();
@@ -254,6 +263,8 @@ test('apply registers render_artifact tool and prompt section when Host services
         disposedCount += 1;
       };
     },
+    get: (toolName: string, _scope?: unknown, toolSet?: unknown) =>
+      toolName === ARTIFACT_TOOL_NAME && toolSet !== 'restricted' ? registeredTools[0] : undefined,
   });
   (ctx as unknown as { provide(name: string, value: unknown): void }).provide('systemPrompt', {
     section: (sec: Record<string, unknown>) => {
@@ -263,15 +274,48 @@ test('apply registers render_artifact tool and prompt section when Host services
       };
     },
   });
+  (ctx as unknown as { provide(name: string, value: unknown): void }).provide('skills', {
+    register: (skill: Record<string, unknown>) => {
+      registeredSkills.push(skill);
+      return () => {
+        disposedCount += 1;
+      };
+    },
+  });
 
-  apply(ctx, { enableArtifactTool: true });
+  apply(ctx, { enableArtifactTool: true, enableArtifactSkill: true });
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   assert.equal(registeredTools.length, 1);
   assert.equal(registeredTools[0]?.['name'], ARTIFACT_TOOL_NAME);
   assert.equal(registeredSections.length, 1);
   assert.equal(registeredSections[0]?.['name'], ARTIFACT_PROMPT_SECTION_NAME);
+  assert.equal(registeredSections[0]?.['order'], ARTIFACT_PROMPT_ORDER);
+  assert.ok(ARTIFACT_PROMPT_ORDER > 9000 && ARTIFACT_PROMPT_ORDER < 9900);
+  const textFn = registeredSections[0]?.['text'] as (context: { scope?: unknown; toolSet?: unknown }) => string;
+  assert.equal(typeof textFn, 'function');
+  assert.match(textFn({ toolSet: 'default' }), /render_artifact/);
+  assert.equal(textFn({ toolSet: 'restricted' }), '', 'prompt guidance omits itself when tool is restricted');
+  assert.equal(registeredSkills.length, 1);
+  assert.equal(registeredSkills[0]?.['name'], ARTIFACT_SKILL_NAME);
   await ctx.fiber.dispose();
-  assert.equal(disposedCount, 2);
+  assert.equal(disposedCount, 3);
+
+  // `createArtifactPromptSection` without `tools.get` still returns guidance text.
+  const fallbackSection = createArtifactPromptSection();
+  assert.match(fallbackSection.text({}), /render_artifact/);
+
+  const noSkillCtx = new Context();
+  let skillCalls = 0;
+  (noSkillCtx as unknown as { provide(name: string, value: unknown): void }).provide('skills', {
+    register: () => {
+      skillCalls += 1;
+      return () => {};
+    },
+  });
+  apply(noSkillCtx, { enableArtifactTool: true, enableArtifactSkill: false });
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  assert.equal(skillCalls, 0);
+  await noSkillCtx.fiber.dispose();
 
   const disabledCtx = new Context();
   let disabledCalls = 0;
