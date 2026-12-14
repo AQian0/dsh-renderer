@@ -26,12 +26,7 @@ import {
   type RendererPluginConfig,
 } from './config.ts';
 import { ARTIFACT_SKILL_REGISTRATION, type HostSkillsService } from './host/artifact-skill.ts';
-import {
-  createArtifactPromptSection,
-  createRenderArtifactToolDefinition,
-  type HostSystemPromptService,
-  type HostToolsService,
-} from './host/artifact-tool.ts';
+import { createRenderArtifactToolDefinition, type HostToolsService } from './host/artifact-tool.ts';
 import {
   bridgeToolResultDataImages,
   type HostAttachmentsService,
@@ -91,7 +86,7 @@ export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}):
     (rawTable as GlobalIndexInjectionRow[]).push(row);
   });
 
-  // Register first-class `render_artifact` tool, tool-aware prompt guidance, and bundled skill.
+  // Register first-class `render_artifact` tool (with native `guidance` + `host: 'independent'`) and bundled skill.
   if (resolved.enableArtifactTool) {
     const toolDef = createRenderArtifactToolDefinition({ maxContentBytes: resolved.maxContentBytes });
     const registerOnTools = (target: HostExtensionContext): void => {
@@ -101,16 +96,6 @@ export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}):
         target.effect(() => tools.register(toolDef), 'dsh-renderer: render_artifact tool');
       } else {
         tools.register(toolDef);
-      }
-    };
-    const registerPrompt = (target: HostExtensionContext): void => {
-      const prompt = target.get?.('systemPrompt') as HostSystemPromptService | undefined;
-      if (prompt === undefined || typeof prompt.section !== 'function') return;
-      const section = createArtifactPromptSection(() => target.get?.('tools') as HostToolsService | undefined);
-      if (typeof target.effect === 'function') {
-        target.effect(() => prompt.section(section), 'dsh-renderer: artifact prompt section');
-      } else {
-        prompt.section(section);
       }
     };
     const registerSkill = (target: HostExtensionContext): void => {
@@ -125,13 +110,11 @@ export function apply(ctx: Context, config: Partial<RendererPluginConfig> = {}):
 
     if (typeof ext.inject === 'function') {
       ext.inject(['tools'], registerOnTools);
-      ext.inject(['systemPrompt'], registerPrompt);
       if (resolved.enableArtifactSkill) {
         ext.inject(['skills'], registerSkill);
       }
     } else {
       registerOnTools(ext);
-      registerPrompt(ext);
       if (resolved.enableArtifactSkill) {
         registerSkill(ext);
       }

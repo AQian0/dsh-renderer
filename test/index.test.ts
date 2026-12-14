@@ -17,10 +17,10 @@ import {
 } from '../src/index.ts';
 import { ARTIFACT_SKILL_NAME } from '../src/host/artifact-skill.ts';
 import {
-  ARTIFACT_PROMPT_ORDER,
+  ARTIFACT_PROMPT_ORDER_NAME,
   ARTIFACT_PROMPT_SECTION_NAME,
+  ARTIFACT_TOOL_GUIDANCE,
   ARTIFACT_TOOL_NAME,
-  createArtifactPromptSection,
   createRenderArtifactToolDefinition,
   type RenderArtifactOutput,
 } from '../src/host/artifact-tool.ts';
@@ -219,6 +219,8 @@ test('apply activates tools/post-execute bridge only when bridgeToolDataImages i
 test('createRenderArtifactToolDefinition validates inputs and returns deterministic artifact metadata', async () => {
   const def = createRenderArtifactToolDefinition({ maxContentBytes: 1024 });
   assert.equal(def['name'], ARTIFACT_TOOL_NAME);
+  assert.equal(def['host'], 'independent');
+  assert.deepEqual(def['guidance'], ARTIFACT_TOOL_GUIDANCE);
 
   const execute = def['execute'] as (args: unknown, exec?: { signal?: AbortSignal }) => Promise<RenderArtifactOutput>;
   const output = def['output'] as { render(args: unknown, value: RenderArtifactOutput): Array<{ text: string }> };
@@ -249,7 +251,7 @@ test('createRenderArtifactToolDefinition validates inputs and returns determinis
   );
 });
 
-test('apply registers render_artifact tool, tool-aware prompt section, and bundled skill when Host services exist', async () => {
+test('apply registers render_artifact tool with native guidance and bundled skill when Host services exist', async () => {
   const registeredTools: Array<Record<string, unknown>> = [];
   const registeredSections: Array<Record<string, unknown>> = [];
   const registeredSkills: Array<Record<string, unknown>> = [];
@@ -263,8 +265,6 @@ test('apply registers render_artifact tool, tool-aware prompt section, and bundl
         disposedCount += 1;
       };
     },
-    get: (toolName: string, _scope?: unknown, toolSet?: unknown) =>
-      toolName === ARTIFACT_TOOL_NAME && toolSet !== 'restricted' ? registeredTools[0] : undefined,
   });
   (ctx as unknown as { provide(name: string, value: unknown): void }).provide('systemPrompt', {
     section: (sec: Record<string, unknown>) => {
@@ -287,22 +287,23 @@ test('apply registers render_artifact tool, tool-aware prompt section, and bundl
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   assert.equal(registeredTools.length, 1);
   assert.equal(registeredTools[0]?.['name'], ARTIFACT_TOOL_NAME);
-  assert.equal(registeredSections.length, 1);
-  assert.equal(registeredSections[0]?.['name'], ARTIFACT_PROMPT_SECTION_NAME);
-  assert.equal(registeredSections[0]?.['order'], ARTIFACT_PROMPT_ORDER);
-  assert.ok(ARTIFACT_PROMPT_ORDER > 9000 && ARTIFACT_PROMPT_ORDER < 9900);
-  const textFn = registeredSections[0]?.['text'] as (context: { scope?: unknown; toolSet?: unknown }) => string;
-  assert.equal(typeof textFn, 'function');
-  assert.match(textFn({ toolSet: 'default' }), /render_artifact/);
-  assert.equal(textFn({ toolSet: 'restricted' }), '', 'prompt guidance omits itself when tool is restricted');
+  assert.equal(registeredTools[0]?.['host'], 'independent');
+  const guidance = registeredTools[0]?.['guidance'] as
+    | { readonly section?: string; readonly order?: string; readonly text?: string }
+    | undefined;
+  assert.ok(guidance !== undefined, 'tool definition must carry DSH 0.3.0 native guidance');
+  assert.equal(guidance.section, ARTIFACT_PROMPT_SECTION_NAME);
+  assert.equal(guidance.order, ARTIFACT_PROMPT_ORDER_NAME);
+  assert.match(guidance.text ?? '', /render_artifact/);
+  assert.equal(
+    registeredSections.length,
+    0,
+    'prompt guidance is owned by ToolDefinition.guidance rather than a separate systemPrompt.section call',
+  );
   assert.equal(registeredSkills.length, 1);
   assert.equal(registeredSkills[0]?.['name'], ARTIFACT_SKILL_NAME);
   await ctx.fiber.dispose();
-  assert.equal(disposedCount, 3);
-
-  // `createArtifactPromptSection` without `tools.get` still returns guidance text.
-  const fallbackSection = createArtifactPromptSection();
-  assert.match(fallbackSection.text({}), /render_artifact/);
+  assert.equal(disposedCount, 2);
 
   const noSkillCtx = new Context();
   let skillCalls = 0;
