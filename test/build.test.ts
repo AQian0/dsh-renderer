@@ -54,6 +54,10 @@ interface PackageManifest {
   readonly files?: readonly string[];
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly devDependencies?: Readonly<Record<string, string>>;
+  readonly engines?: {
+    readonly dsh?: string;
+    readonly node?: string;
+  };
   readonly scripts?: Readonly<Record<string, string>>;
   readonly packageManager?: string;
   readonly dsh?: {
@@ -269,6 +273,16 @@ test('the release workflow validates every published entry and locale', () => {
 
 test('DSH peer ranges admit compatible releases instead of pinning exact versions', () => {
   const manifest = readPackageManifest();
+  assert.match(
+    manifest.engines?.dsh ?? '',
+    /^\^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
+    `engines.dsh must declare a caret SemVer range for DSH compatibility, got ${JSON.stringify(manifest.engines?.dsh)}`,
+  );
+  assert.match(
+    manifest.engines?.node ?? '',
+    /\^24\.22\.3\b/,
+    `engines.node must enforce DSH 0.3.0 Node.js baseline (^24.22.3 || >=26.13.1), got ${JSON.stringify(manifest.engines?.node)}`,
+  );
   const deepseekPeers = Object.entries(manifest.peerDependencies ?? {}).filter(([name]) =>
     name.startsWith('@deepseek-ai/'),
   );
@@ -454,6 +468,12 @@ test('the client bundle survives re-execution as a classic script without leakin
     /sandbox\s*:\s*["'][^"']*allow-same-origin/i,
     'sandboxes must never combine allow-scripts with allow-same-origin',
   );
+  assert.match(
+    source,
+    /\.dshr-code-wrap\s*>\s*\[data-slot-children\]\s*>\s*\*/,
+    'client styles must traverse DSH 0.3.0 [data-slot-children] hoc outlets',
+  );
+  assert.match(source, /corner-shape:\s*round/, 'circular spinner must declare corner-shape: round for DSH 0.3.0');
 
   interface LoaderModule {
     readonly id: string;
