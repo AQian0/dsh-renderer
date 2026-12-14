@@ -13,7 +13,7 @@
 
 ## 环境与命令
 
-- **工具链版本**：通过全局 `vp`（Vite+）统一管理环境与依赖（底层锁文件由 `packageManager: pnpm@12.23.0` 驱动）：Node.js 24+（CI 固定 Node 24）、`vite-plus@1.8.0`、`@vitest/coverage-v8@5.1.1`、`typescript@7.0.2`、`@types/node@26.6.11`。
+- **工具链与运行时版本**：通过全局 `vp`（Vite+）统一管理环境与依赖（底层锁文件由 `packageManager: pnpm@12.23.0` 驱动）：DSH `^0.3.0-rc.2`（`engines.dsh`）、Node.js `^24.22.3 || >=26.13.1`（`engines.node`，CI 固定 Node 24）、`vite-plus@1.8.0`、`@vitest/coverage-v8@5.1.1`、`typescript@7.0.2`、`@types/node@26.6.11`。
 - **首次准备**：仓库根执行 `vp install`（`pnpm-lock.yaml` 已提交）；查询 DSH API 可直接读本地 `node_modules/@deepseek-ai/*`。
 - **构建/测试分工**：Host 构建用 `tsc -p tsconfig.json`，Client 声明用 `tsc -p tsconfig.client.json`，Client 单文件 IIFE 用 `vp build --config vite.client.config.ts`（统一经 `vp run build` 调用）；格式化（Oxfmt）、lint（Oxlint）与单元测试/覆盖率（Vitest + v8）统一由 `vite.config.ts` 配置并经 `vp` 执行。
 
@@ -30,21 +30,25 @@ CI（`.github/workflows/ci.yml` / `release.yml`）使用固定 commit SHA 的 `v
 
 ## 仓库结构
 
-| 路径                            | 职责                                                                                   |
-| ------------------------------- | -------------------------------------------------------------------------------------- |
-| `src/index.ts`                  | Host 插件入口（`name` / `inject` / `Config` / `apply`）                                |
-| `src/config.ts`                 | Schemastery 配置 schema 与规范化函数                                                   |
-| `src/host/media-bridge.ts`      | 可选 `tools/post-execute` base64 图像转 DSH 原生附件桥接                               |
-| `src/shared/*`                  | Host/Client 共享纯模块（默认配置、HTML/SVG 净化与 CSP、媒体提取、LRU 沙箱与 Artifact） |
-| `src/client.ts`、`src/client/*` | Web 客户端模块（经 `vite.client.config.ts` 打包为单文件 IIFE `lib/client.js`）         |
-| `cordis.patch.yml`              | DSH bundle patch                                                                       |
-| `locale/en.json`、`zh.json`     | 插件商店 / 设置页展示元信息                                                            |
-| `icon.svg`                      | 自包含 36×36 插件图标                                                                  |
-| `test/build.test.ts`            | 构建产物、清单、locale/icon、工具链与客户端复执/槽位注册守卫测试                       |
-| `test/index.test.ts`            | Host 入口、配置与图像桥接单元测试                                                      |
-| `test/sanitize.test.ts`         | HTML/SVG 净化、CSP 与沙箱文档安全测试                                                  |
-| `test/media-extractor.test.ts`  | 正文媒体提取与代码块隔离测试                                                           |
-| `test/sandbox.test.ts`          | LRU 沙箱池、postMessage 校验与 ArtifactStore 单元测试                                  |
+| 路径                            | 职责                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------- |
+| `src/index.ts`                  | Host 插件入口（`name` / `inject` / `Config` / `apply`）                                 |
+| `src/config.ts`                 | Schemastery 配置 schema 与规范化函数                                                    |
+| `src/host/artifact-tool.ts`     | `render_artifact` 工具定义（含 `host: 'independent'` 与原生 `ToolDefinition.guidance`） |
+| `src/host/artifact-skill.ts`    | 内置 `visual-artifact` 运行时技能定义（注册到 `ctx.skills`）                            |
+| `src/host/media-bridge.ts`      | 可选 `tools/post-execute` base64 图像转 DSH 原生附件桥接                                |
+| `src/shared/*`                  | Host/Client 共享纯模块（默认配置、HTML/SVG 净化与 CSP、媒体提取、LRU 沙箱与 Artifact）  |
+| `src/client.ts`、`src/client/*` | Web 客户端模块（经 `vite.client.config.ts` 打包为单文件 IIFE `lib/client.js`）          |
+| `cordis.patch.yml`              | DSH bundle patch                                                                        |
+| `locale/en.json`、`zh.json`     | 插件商店 / 设置页展示元信息                                                             |
+| `icon.svg`                      | 自包含 36×36 插件图标                                                                   |
+| `test/build.test.ts`            | 构建产物、清单、locale/icon、工具链与客户端复执/槽位注册守卫测试                        |
+| `test/index.test.ts`            | Host 入口、配置与图像桥接单元测试                                                       |
+| `test/theme.test.ts`            | 客户端 `ThemeSnapshot.active.colorScheme` 主题桥接与回退单元测试                        |
+| `test/artifact-*.test.ts`       | `render_artifact` 流式参数解析、一等节点提升与资源恢复测试                              |
+| `test/sanitize.test.ts`         | HTML/SVG 净化、CSP 与沙箱文档安全测试                                                   |
+| `test/media-extractor.test.ts`  | 正文媒体提取与代码块隔离测试                                                            |
+| `test/sandbox.test.ts`          | LRU 沙箱池、postMessage 校验与 ArtifactStore 单元测试                                   |
 
 ## 代码约定与打包守卫
 
@@ -52,7 +56,7 @@ CI（`.github/workflows/ci.yml` / `release.yml`）使用固定 commit SHA 的 `v
 - 格式与 lint 统一由 `vite.config.ts` 管理（`printWidth: 120`、`singleQuote`、2 空格、LF）。改动后运行 `vp fmt` 与 `vp run test`，禁止用注释绕过 lint 告警。源码与测试注释用英文，用户文档用中文。
 - **客户端脚本约束**：`lib/client.js` 必须由 `vite.client.config.ts` 打包为无顶层 `import`/`export` 的单一匿名 IIFE，不得引入 Schemastery 或 DSH 内部 UI 包，确保 HMR 或插件升级重执行时不触发顶层重声明、不泄漏全局变量。
 - **新增公开子路径**时同步三处：`src/<name>.ts`、`package.json` 的 `exports`/`files` 与 `tsconfig.test.json` 的 `paths`（`./client` 为经典脚本不进 `paths`）；同时更新 `.github/workflows/release.yml` 的 tarball 校验列表。
-- **peerDependencies 约束**：`@deepseek-ai/*` peer 依赖必须使用 caret 范围（`^x.y.z`），禁止精确钉版；升级 `vite-plus` 时同步更新 `pnpm-workspace.yaml` 中的 `vite@*` / `vitest@*` overrides 与 `@vitest/coverage-v8`。
+- **版本与 peerDependencies 约束**：`engines.dsh` 与 `@deepseek-ai/*` peer 依赖必须使用 caret 范围（`^x.y.z`），禁止精确钉版；升级 `vite-plus` 时同步更新 `pnpm-workspace.yaml` 中的 `vite@*` / `vitest@*` overrides 与 `@vitest/coverage-v8`。
 
 ## 版本控制与发布
 

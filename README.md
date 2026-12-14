@@ -4,8 +4,8 @@
 
 ## 功能特性（Phase 1）
 
-- **原生 `render_artifact` 工具、对话流一等常驻卡片与内置 `visual-artifact` 技能（Host `ctx.tools` + `ctx.systemPrompt` + `ctx.skills` + Client `uiConversation` + `ctx.resources`）**：
-  - 默认注册 `render_artifact` 工具、位于文件交付规则之后的意图驱动提示词引导（`order: 9050`，按 `toolSet` 动态感知裁剪状态）以及内置 `visual-artifact` 技能（自然融入 DSH `<available_skills>` 目录，也支持用户在输入框输入 `/visual-artifact` 一键唤起）；
+- **原生 `render_artifact` 工具、对话流一等常驻卡片与内置 `visual-artifact` 技能（Host `ctx.tools` + `ctx.skills` + Client `uiConversation` + `ctx.resources`）**：
+  - 默认注册 `render_artifact` 工具（声明 `host: 'independent'` 支持远程执行主机，并通过 DSH 0.3.0 原生 `ToolDefinition.guidance` 绑定位于文件交付规则之后的意图驱动提示词引导，自动兼容 Native / PTC 根注册表与 `ctx.tools.restrict()` 裁剪）以及内置 `visual-artifact` 技能（自然融入 DSH `<available_skills>` 目录，也支持用户在输入框输入 `/visual-artifact` 一键唤起）；
   - 通过 `ctx.uiConversation.events.register` 将 `render_artifact` 提升为 `groupTree: 'turn'` 的独立对话流节点（兼容 Native 与 PTC 两种工具调用），在 DSH `Standard`/`Compact`/`Detailed`/`Verbose` 所有工作详情模式下，从流式第 1 个 token 起至轮次结束都直接呈现在对话流中，不再被过程组与整轮折叠隐藏；
   - 实时新生成的 `render_artifact` 首次完成时默认自动在右侧边栏展开（`autoOpenArtifact: true`），历史回放、切换会话与加载更早消息保持按需点击不误弹；
   - 注册 `ctx.resources` 协议提供者（`dsh-resource://dsh-renderer/**`），刷新页面后已打开的侧栏 Artifact 标签自动从 DSH Session 日志按需恢复，不再丢失。
@@ -80,8 +80,9 @@
 
 ### 环境要求
 
+- DeepSeek Harness `0.3.0+`（`engines.dsh: "^0.3.0-rc.2"`）
 - [Vite+ (`vp`)](https://viteplus.dev/)（自动管理 Node.js 与 `packageManager` 指定的 `pnpm`）
-- Node.js 24+
+- Node.js `24.22.3+`（24.x）或 `26.13.1+`（与 DSH 0.3.0 `engines.node` 一致）
 
 ### 安装依赖与常用命令
 
