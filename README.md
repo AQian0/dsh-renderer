@@ -80,7 +80,7 @@
 
 ### 环境要求
 
-- DeepSeek Harness `0.3.0+`（`engines.dsh: "^0.3.0-rc.2"`）
+- DeepSeek Harness `0.3.x`（`engines.dsh: "0.3.x"`，兼容 `0.3.0-rc.2` 等 0.3 预发布版与正式版）
 - [Vite+ (`vp`)](https://viteplus.dev/)（自动管理 Node.js 与 `packageManager` 指定的 `pnpm`）
 - Node.js `24.22.3+`（24.x）或 `26.13.1+`（与 DSH 0.3.0 `engines.node` 一致）
 

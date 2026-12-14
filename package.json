@@ -75,7 +75,7 @@
     "@deepseek-ai/schemastery": "^3.20.0"
   },
   "engines": {
-    "dsh": "^0.3.0-rc.2",
+    "dsh": "0.3.x",
     "node": "^24.22.3 || >=26.13.1"
   },
   "packageManager": "pnpm@12.23.0",

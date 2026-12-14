@@ -13,7 +13,7 @@
 
 ## 环境与命令
 
-- **工具链与运行时版本**：通过全局 `vp`（Vite+）统一管理环境与依赖（底层锁文件由 `packageManager: pnpm@12.23.0` 驱动）：DSH `^0.3.0-rc.2`（`engines.dsh`）、Node.js `^24.22.3 || >=26.13.1`（`engines.node`，CI 固定 Node 24）、`vite-plus@1.8.0`、`@vitest/coverage-v8@5.1.1`、`typescript@7.0.2`、`@types/node@26.6.11`。
+- **工具链与运行时版本**：通过全局 `vp`（Vite+）统一管理环境与依赖（底层锁文件由 `packageManager: pnpm@12.23.0` 驱动）：DSH `0.3.x`（`engines.dsh`，锁定 0.3 minor 线）、Node.js `^24.22.3 || >=26.13.1`（`engines.node`，CI 固定 Node 24）、`vite-plus@1.8.0`、`@vitest/coverage-v8@5.1.1`、`typescript@7.0.2`、`@types/node@26.6.11`。
 - **首次准备**：仓库根执行 `vp install`（`pnpm-lock.yaml` 已提交）；查询 DSH API 可直接读本地 `node_modules/@deepseek-ai/*`。
 - **构建/测试分工**：Host 构建用 `tsc -p tsconfig.json`，Client 声明用 `tsc -p tsconfig.client.json`，Client 单文件 IIFE 用 `vp build --config vite.client.config.ts`（统一经 `vp run build` 调用）；格式化（Oxfmt）、lint（Oxlint）与单元测试/覆盖率（Vitest + v8）统一由 `vite.config.ts` 配置并经 `vp` 执行。
 
@@ -56,7 +56,7 @@ CI（`.github/workflows/ci.yml` / `release.yml`）使用固定 commit SHA 的 `v
 - 格式与 lint 统一由 `vite.config.ts` 管理（`printWidth: 120`、`singleQuote`、2 空格、LF）。改动后运行 `vp fmt` 与 `vp run test`，禁止用注释绕过 lint 告警。源码与测试注释用英文，用户文档用中文。
 - **客户端脚本约束**：`lib/client.js` 必须由 `vite.client.config.ts` 打包为无顶层 `import`/`export` 的单一匿名 IIFE，不得引入 Schemastery 或 DSH 内部 UI 包，确保 HMR 或插件升级重执行时不触发顶层重声明、不泄漏全局变量。
 - **新增公开子路径**时同步三处：`src/<name>.ts`、`package.json` 的 `exports`/`files` 与 `tsconfig.test.json` 的 `paths`（`./client` 为经典脚本不进 `paths`）；同时更新 `.github/workflows/release.yml` 的 tarball 校验列表。
-- **版本与 peerDependencies 约束**：`engines.dsh` 与 `@deepseek-ai/*` peer 依赖必须使用 caret 范围（`^x.y.z`），禁止精确钉版；升级 `vite-plus` 时同步更新 `pnpm-workspace.yaml` 中的 `vite@*` / `vitest@*` overrides 与 `@vitest/coverage-v8`。
+- **版本与 peerDependencies 约束**：`engines.dsh` 使用 minor 线范围（如 `"0.3.x"`）锁定兼容的 DSH 次版本（DSH 校验启用 `includePrerelease: true`，`0.3.x` 同时覆盖 `0.3.0-rc.2` 等 0.3 预发布版与 0.3 正式版，并拒绝 `0.4.x`）；`@deepseek-ai/*` peer 依赖必须使用 caret 范围（`^x.y.z`），禁止精确钉版；升级 `vite-plus` 时同步更新 `pnpm-workspace.yaml` 中的 `vite@*` / `vitest@*` overrides 与 `@vitest/coverage-v8`。
 
 ## 版本控制与发布
 

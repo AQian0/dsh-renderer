@@ -275,8 +275,8 @@ test('DSH peer ranges admit compatible releases instead of pinning exact version
   const manifest = readPackageManifest();
   assert.match(
     manifest.engines?.dsh ?? '',
-    /^\^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
-    `engines.dsh must declare a caret SemVer range for DSH compatibility, got ${JSON.stringify(manifest.engines?.dsh)}`,
+    /^\d+\.\d+\.x$/,
+    `engines.dsh must pin the supported DSH minor line (for example 0.3.x), got ${JSON.stringify(manifest.engines?.dsh)}`,
   );
   assert.match(
     manifest.engines?.node ?? '',
