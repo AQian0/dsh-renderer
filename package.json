@@ -1,6 +1,6 @@
 {
   "name": "@aqian0/dsh-renderer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Custom renderer plugin for DeepSeek Harness",
   "keywords": [
     "deepseek-harness",
