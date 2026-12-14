@@ -168,7 +168,8 @@ export const RENDERER_STYLES = `
   background: var(--dsw-alias-markdown-code-block, #f9fafb);
 }
 
-.dshr-code-wrap > * {
+.dshr-code-wrap > *,
+.dshr-code-wrap > [data-slot-children] > * {
   margin: 0 !important;
   border: none !important;
   border-radius: 0 !important;
@@ -529,6 +530,7 @@ export const RENDERER_STYLES = `
   height: 15px;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
   border: 1.75px solid var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.14));
   border-top-color: var(--dsw-alias-state-business-primary, #4176e6);
   animation: dshr-spin 0.8s linear infinite;

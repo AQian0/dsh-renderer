@@ -10,17 +10,22 @@
  */
 
 import type { SandboxThemeTokens } from '../shared/sanitize.ts';
-import type { ClientContext, ClientThemeBridge, ClientThemeService } from './types.ts';
+import type { ClientContext, ClientThemeBridge, ClientThemeService, ClientThemeSnapshot } from './types.ts';
+
+/** Narrow an unknown `theme/change` event payload to a {@link ClientThemeSnapshot}. */
+function asThemeSnapshot(value: unknown): ClientThemeSnapshot | undefined {
+  return value !== null && typeof value === 'object' ? (value as ClientThemeSnapshot) : undefined;
+}
 
 /** Read resolved light/dark scheme and `--dsw-alias-*` colors from the live DOM/theme service. */
-function sampleHostTheme(ctx: ClientContext): SandboxThemeTokens {
+function sampleHostTheme(ctx: ClientContext, explicitSnapshot?: ClientThemeSnapshot): SandboxThemeTokens {
   let scheme: 'light' | 'dark' = 'light';
   try {
     const themeService = ctx.get?.('theme') as ClientThemeService | undefined;
-    const snap = themeService?.getTheme?.();
-    const resolved = snap?.resolved ?? snap?.mode ?? snap?.id;
-    if (typeof resolved === 'string' && resolved.toLowerCase().includes('dark')) {
-      scheme = 'dark';
+    const snap = explicitSnapshot ?? themeService?.getTheme?.();
+    const colorScheme = snap?.active?.colorScheme;
+    if (colorScheme === 'dark' || colorScheme === 'light') {
+      scheme = colorScheme;
     } else if (typeof document !== 'undefined' && document.body?.hasAttribute('data-ds-dark-theme')) {
       scheme = 'dark';
     } else if (
@@ -71,9 +76,11 @@ export function createThemeBridge(ctx: ClientContext): {
 } {
   let current = sampleHostTheme(ctx);
   const listeners = new Set<() => void>();
+  let disposed = false;
 
-  const refresh = (): void => {
-    const next = sampleHostTheme(ctx);
+  const refresh = (explicitSnapshot?: ClientThemeSnapshot): void => {
+    if (disposed) return;
+    const next = sampleHostTheme(ctx, explicitSnapshot);
     if (
       next.scheme === current.scheme &&
       next.bg === current.bg &&
@@ -93,9 +100,10 @@ export function createThemeBridge(ctx: ClientContext): {
     }
   };
 
-  const offTheme = ctx.on?.('theme/change', () => {
+  const offTheme = ctx.on?.('theme/change', (rawSnapshot?: unknown) => {
+    const snapshot = asThemeSnapshot(rawSnapshot);
     // Wait a microtask so CSS variables on body settle before sampling.
-    queueMicrotask(refresh);
+    queueMicrotask(() => refresh(snapshot));
   });
 
   let observer: MutationObserver | null = null;
@@ -119,6 +127,7 @@ export function createThemeBridge(ctx: ClientContext): {
       },
     },
     dispose: () => {
+      disposed = true;
       offTheme?.();
       observer?.disconnect();
       listeners.clear();

@@ -18,7 +18,7 @@ import type {
 import type { SandboxThemeTokens } from '../shared/sanitize.ts';
 import type { LocaleKey } from './locales.ts';
 
-/** Minimal structural subset of React 18 provided by DSH's browser module table. */
+/** Minimal structural subset of React 19 provided by DSH's browser module table. */
 export interface ReactRuntime {
   readonly Fragment: unknown;
   createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown;
@@ -42,9 +42,18 @@ export interface ClientLocaleService {
   bind(namespace: string): (key: string, params?: Record<string, unknown>) => string;
 }
 
+/** Structural subset of DSH's `ThemeSnapshot` published by `@deepseek-ai/dsh-client-ui-theme`. */
+export interface ClientThemeSnapshot {
+  readonly preference?: string;
+  readonly active?: {
+    readonly id?: string;
+    readonly colorScheme?: 'light' | 'dark';
+  };
+}
+
 /** Structural subset of the browser Cordis `theme` service. */
 export interface ClientThemeService {
-  getTheme?(): { readonly resolved?: string; readonly mode?: string; readonly id?: string } | undefined;
+  getTheme?(): ClientThemeSnapshot | undefined;
 }
 
 /** Minimal observable snapshot interface shared across DSH client services. */
