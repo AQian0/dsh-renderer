@@ -273,15 +273,12 @@ test('the release workflow validates every published entry and locale', () => {
 
 test('DSH peer ranges admit compatible releases instead of pinning exact versions', () => {
   const manifest = readPackageManifest();
-  assert.match(
-    manifest.engines?.dsh ?? '',
-    /^\d+\.\d+\.x$/,
-    `engines.dsh must pin the supported DSH minor line (for example 0.3.x), got ${JSON.stringify(manifest.engines?.dsh)}`,
-  );
+  assert.equal(manifest.engines?.dsh, '0.4.x', 'DSH should accept 0.4 prereleases and stable patch releases');
+  assert.match(manifest.devDependencies?.['@deepseek-ai/dsh-system-prompt'] ?? '', /^0\.4\./);
   assert.match(
     manifest.engines?.node ?? '',
     /\^24\.22\.3\b/,
-    `engines.node must enforce DSH 0.3.0 Node.js baseline (^24.22.3 || >=26.13.1), got ${JSON.stringify(manifest.engines?.node)}`,
+    `engines.node must enforce the DSH Node.js baseline (^24.22.3 || >=26.13.1), got ${JSON.stringify(manifest.engines?.node)}`,
   );
   const deepseekPeers = Object.entries(manifest.peerDependencies ?? {}).filter(([name]) =>
     name.startsWith('@deepseek-ai/'),
