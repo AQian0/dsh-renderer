@@ -6,7 +6,7 @@
  *    artifacts served reactively from `ArtifactStore`.
  * 2. `dsh-resource://dsh-renderer/call/...` — durable `render_artifact` tool calls:
  *    instant hit from `ArtifactStore` when warm, and automatic backwards paging
- *    through `ctx.remote.session` (`events` + `page`) on cold browser reload.
+ *    through `remote:session`'s `events` method on cold browser reload.
  *
  * @module dsh-renderer/client/artifact-resource
  */
@@ -110,38 +110,37 @@ export function createArtifactResourceProvider(options: ArtifactResourceProvider
         return;
       }
 
-      const remoteSession = getRemoteSession?.();
-      if (remoteSession === undefined || typeof remoteSession.events !== 'function') {
-        yield {
-          ok: false,
-          error: {
-            code: 'dsh-renderer/unavailable',
-            message: 'Session history reader is unavailable.',
-          },
-        };
-        return;
-      }
-
       try {
-        const first = await remoteSession.events({ address: callTarget.session }, signal);
-        if (signal.aborted) return;
-        if (!first.ok) {
+        const remoteSession = getRemoteSession?.();
+        if (typeof remoteSession?.events !== 'function') {
           yield {
             ok: false,
             error: {
-              code: first.error.code ?? 'dsh-renderer/read-failed',
-              message: first.error.message ?? 'Failed to read Session history.',
+              code: 'dsh-renderer/unavailable',
+              message: 'Session history reader is unavailable.',
             },
           };
           return;
         }
 
-        const throughSeq = first.value.cursor;
-        let page = { records: first.value.records, hasMore: first.value.hasMore };
-        const sessionId =
-          callTarget.session.kind === 'session' ? callTarget.session.sessionId : callTarget.session.childSessionId;
+        const { session } = callTarget;
+        const sessionId = session.kind === 'session' ? session.sessionId : session.childSessionId;
+        let range: { throughSeq: number; beforeSeq: number } | undefined;
 
         while (!signal.aborted) {
+          const result = await remoteSession.events({ address: session, ...range }, signal);
+          if (signal.aborted) return;
+          if (!result.ok) {
+            yield {
+              ok: false,
+              error: {
+                code: result.error.code ?? 'dsh-renderer/read-failed',
+                message: result.error.message ?? 'Failed to read Session history.',
+              },
+            };
+            return;
+          }
+          const page = result.value;
           for (const entry of page.records) {
             const logged = extractLoggedRenderArtifact(entry.event);
             if (logged !== undefined && logged.callId === callTarget.callId) {
@@ -170,22 +169,12 @@ export function createArtifactResourceProvider(options: ArtifactResourceProvider
           }
 
           const beforeSeq = page.records[0]?.event.seq;
-          if (!page.hasMore || beforeSeq === undefined || typeof remoteSession.page !== 'function') {
-            break;
+          if (!page.hasMore || beforeSeq === undefined) break;
+          if (range && beforeSeq >= range.beforeSeq) {
+            throw new Error('Session history did not advance to an earlier page.');
           }
-          const next = await remoteSession.page({ address: callTarget.session, throughSeq, beforeSeq }, signal);
-          if (signal.aborted) return;
-          if (!next.ok) {
-            yield {
-              ok: false,
-              error: {
-                code: next.error.code ?? 'dsh-renderer/read-failed',
-                message: next.error.message ?? 'Failed to page Session history.',
-              },
-            };
-            return;
-          }
-          page = next.value;
+          // Keep the original log cut even when the Session grows during recovery.
+          range = { throughSeq: range?.throughSeq ?? page.cursor, beforeSeq };
         }
 
         if (!signal.aborted) {

@@ -245,28 +245,29 @@ test('createArtifactNodeDefinition promotes native live & PTC render_artifact ca
 
 test('createArtifactResourceProvider serves warm cache and recovers cold call addresses by paging history', async () => {
   const artifacts = new ArtifactStore(16);
-  let eventsCalls = 0;
-  let pageCalls = 0;
+  const ac1 = new AbortController();
+  const requests: Array<Parameters<ClientSessionHistoryRemote['events']>[0]> = [];
+  const session = { kind: 'session', sessionId: 'sess-9' } as const;
 
   const remoteSession: ClientSessionHistoryRemote = {
-    async events() {
-      eventsCalls += 1;
+    async events(input, signal) {
+      assert.equal(signal, ac1.signal);
+      requests.push(input);
+      if (requests.length <= 2) {
+        const seq = requests.length === 1 ? 95 : 73;
+        return {
+          ok: true,
+          value: {
+            cursor: requests.length === 1 ? 100 : 110,
+            hasMore: true,
+            records: [{ event: { type: 'assistant/message', seq, data: {} } }],
+          },
+        };
+      }
       return {
         ok: true,
         value: {
           cursor: 100,
-          hasMore: true,
-          records: [{ event: { type: 'assistant/message', seq: 95, data: {} } }],
-        },
-      };
-    },
-    async page(input) {
-      pageCalls += 1;
-      assert.equal(input.throughSeq, 100);
-      assert.equal(input.beforeSeq, 95);
-      return {
-        ok: true,
-        value: {
           hasMore: false,
           records: [
             {
@@ -298,16 +299,18 @@ test('createArtifactResourceProvider serves warm cache and recovers cold call ad
 
   // 1. Cold call address pages backwards and caches into ArtifactStore.
   const callAddr = artifactCallAddressFor({
-    session: { kind: 'session', sessionId: 'sess-9' },
+    session,
     callId: 'call-recovered',
   });
-  const ac1 = new AbortController();
   const frames1: unknown[] = [];
   for await (const frame of provider.open(callAddr, { signal: ac1.signal })) {
     frames1.push(frame);
   }
-  assert.equal(eventsCalls, 1);
-  assert.equal(pageCalls, 1);
+  assert.deepEqual(requests, [
+    { address: session },
+    { address: session, throughSeq: 100, beforeSeq: 95 },
+    { address: session, throughSeq: 100, beforeSeq: 73 },
+  ]);
   assert.equal(frames1.length, 1);
   const okFrame = frames1[0] as { ok: true; value: { title: string; address: string } };
   assert.equal(okFrame.ok, true);
@@ -319,7 +322,7 @@ test('createArtifactResourceProvider serves warm cache and recovers cold call ad
   for await (const frame of provider.open(callAddr, { signal: new AbortController().signal })) {
     frames2.push(frame);
   }
-  assert.equal(eventsCalls, 1);
+  assert.equal(requests.length, 3);
   assert.equal((frames2[0] as { ok: true; value: { title: string } }).value.title, 'Recovered Dashboard');
 
   // 3. In-memory `/artifact/<id>` streams initial record and stops cleanly on abort.
@@ -342,6 +345,46 @@ test('createArtifactResourceProvider serves warm cache and recovers cold call ad
   }
   assert.equal((badFrames[0] as { ok: false; error: { code: string } }).ok, false);
   assert.equal((badFrames[0] as { ok: false; error: { code: string } }).error.code, 'dsh-renderer/invalid-address');
+});
+
+test('history recovery preserves the subagent address, stops on abort and reports page errors', async () => {
+  const session = { kind: 'subagent', parentSessionId: 'root', childSessionId: 'child', mode: 'one-shot' } as const;
+  const address = artifactCallAddressFor({ session, callId: 'missing' });
+  for (const scenario of ['abort', 'error', 'stalled']) {
+    const controller = new AbortController();
+    let calls = 0;
+    const provider = createArtifactResourceProvider({
+      artifacts: new ArtifactStore(4),
+      maxContentBytes: 1024,
+      getRemoteSession: () => ({
+        async events(input, signal) {
+          calls += 1;
+          assert.deepEqual(input.address, session);
+          assert.equal(signal, controller.signal);
+          if (calls === 2 && scenario === 'abort') controller.abort();
+          if (calls === 2 && scenario === 'error') {
+            return { ok: false, error: { code: 'session/unavailable', message: 'Unavailable' } };
+          }
+          assert.ok(calls <= 2, 'never retry an unchanged page boundary');
+          return {
+            ok: true,
+            value: { cursor: 10, hasMore: true, records: [{ event: { type: 'assistant/message', seq: 8, data: {} } }] },
+          };
+        },
+      }),
+    });
+    const frames = [];
+    for await (const frame of provider.open(address, { signal: controller.signal })) frames.push(frame);
+    assert.equal(calls, 2);
+    if (scenario === 'abort') {
+      assert.deepEqual(frames, []);
+    } else {
+      assert.equal(frames.length, 1);
+      const frame = frames[0];
+      assert.ok(frame && !frame.ok);
+      assert.equal(frame.error.code, scenario === 'error' ? 'session/unavailable' : 'dsh-renderer/read-failed');
+    }
+  }
 });
 
 test('ArtifactChatNode auto-opens live artifacts once when on-screen and skips historical replays', () => {

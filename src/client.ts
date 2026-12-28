@@ -25,8 +25,8 @@ import { createTurnMediaComponent } from './client/turn-media.ts';
 import type {
   ClientContext,
   ClientEnv,
-  ClientRemoteService,
   ClientResourcesService,
+  ClientSessionHistoryRemote,
   ClientSessionsService,
   ClientSidebarRightService,
   ClientUiConversationService,
@@ -380,10 +380,7 @@ function createApply(hostRequire: RequireFn) {
       const provider = createArtifactResourceProvider({
         artifacts,
         maxContentBytes: config.maxContentBytes,
-        getRemoteSession: () => {
-          const remote = (targetCtx.get?.('remote') ?? ctx.get?.('remote')) as ClientRemoteService | undefined;
-          return remote?.session;
-        },
+        getRemoteSession: () => targetCtx.get?.('remote:session') as ClientSessionHistoryRemote | undefined,
       });
       return resources.register(provider);
     };

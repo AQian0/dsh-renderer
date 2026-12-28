@@ -99,10 +99,14 @@ export interface ClientSessionsService {
     | undefined;
 }
 
-/** Structural subset of DSH's `ctx.remote.session` read API for durable history recovery. */
+/** Structural subset of DSH's `remote:session` read API for durable history recovery. */
 export interface ClientSessionHistoryRemote {
   events(
-    input: { readonly address: ArtifactSessionAddress },
+    input: {
+      readonly address: ArtifactSessionAddress;
+      readonly throughSeq?: number;
+      readonly beforeSeq?: number;
+    },
     signal?: AbortSignal,
   ): Promise<
     | {
@@ -117,26 +121,6 @@ export interface ClientSessionHistoryRemote {
       }
     | { readonly ok: false; readonly error: { readonly code?: string; readonly message?: string } }
   >;
-  page(
-    input: { readonly address: ArtifactSessionAddress; readonly throughSeq: number; readonly beforeSeq: number },
-    signal?: AbortSignal,
-  ): Promise<
-    | {
-        readonly ok: true;
-        readonly value: {
-          readonly hasMore: boolean;
-          readonly records: readonly {
-            readonly event: { readonly type: string; readonly seq: number; readonly data: unknown };
-          }[];
-        };
-      }
-    | { readonly ok: false; readonly error: { readonly code?: string; readonly message?: string } }
-  >;
-}
-
-/** Structural subset of DSH's `ctx.remote` namespace container. */
-export interface ClientRemoteService {
-  readonly session?: ClientSessionHistoryRemote;
 }
 
 /** Frame yielded by a `ctx.resources` provider stream. */

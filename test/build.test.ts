@@ -17,6 +17,8 @@ import { promisify } from 'node:util';
 import { Script, createContext } from 'node:vm';
 import type * as RootApi from '@aqian0/dsh-renderer';
 import type * as ConfigApi from '@aqian0/dsh-renderer/config';
+import type { createArtifactResourceProvider } from '../src/client/artifact-resource.ts';
+import { artifactCallAddressFor } from '../src/shared/sandbox-core.ts';
 
 // Compile-time guard: ensure `tsconfig.test.json` maps published subpaths pre-build.
 type _PublishedSubpathCheck = [typeof RootApi.apply, typeof ConfigApi.resolveConfig];
@@ -457,7 +459,7 @@ test('the bare package name resolves and activates cleanly on a real Cordis cont
   assert.deepEqual(result.resolved, result.defaults);
 });
 
-test('the client bundle survives re-execution as a classic script without leaking globals', () => {
+test('the client bundle survives re-execution as a classic script without leaking globals', async () => {
   const source = readFileSync(join(packageDir, 'lib', 'client.js'), 'utf8');
   assert.doesNotMatch(source, /^\s*(import|export)\s/m, 'a client bundle must be a classic script, not an ES module');
   assert.doesNotMatch(
@@ -774,7 +776,8 @@ test('the client bundle survives re-execution as a classic script without leakin
 
   // Verify bundled client promotes `render_artifact` via `uiConversation` + `ctx.resources` when present.
   const promotedDefs: Array<Record<string, unknown>> = [];
-  const registeredResources: Array<{ protocol?: string; open?: unknown }> = [];
+  type Provider = ReturnType<typeof createArtifactResourceProvider>;
+  const registeredResources: Provider[] = [];
   const promotedSlots: Array<{ definition: Record<string, unknown>; component: unknown }> = [];
   const promotedCleanups: Array<() => void> = [];
 
@@ -803,10 +806,15 @@ test('the client bundle survives re-execution as a classic script without leakin
       }
       if (service === 'resources') {
         return {
-          register: (provider: { protocol?: string; open?: unknown }) => {
+          register: (provider: Provider) => {
             registeredResources.push(provider);
             return () => {};
           },
+        };
+      }
+      if (service === 'remote:session') {
+        return {
+          events: async () => ({ ok: false, error: { code: 'session/missing', message: 'Missing Session' } }),
         };
       }
       return undefined;
@@ -822,6 +830,11 @@ test('the client bundle survives re-execution as a classic script without leakin
   assert.equal(promotedDefs[0]?.['kind'], 'dsh-renderer:artifact');
   assert.equal(registeredResources.length, 1);
   assert.equal(registeredResources[0]?.protocol, 'dsh-renderer');
+  const address = artifactCallAddressFor({ session: { kind: 'session', sessionId: 'cold' }, callId: 'history' });
+  const stream = registeredResources[0].open(address, { signal: new AbortController().signal });
+  const first = await stream[Symbol.asyncIterator]().next();
+  assert.ok(!first.done && !first.value.ok);
+  assert.equal(first.value.error.code, 'session/missing', 'the bundle resolves the remote:session service directly');
   assert.ok(
     promotedSlots.some(
       (entry) =>
