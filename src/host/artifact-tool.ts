@@ -21,14 +21,11 @@ export const ARTIFACT_TOOL_NAME = 'render_artifact';
 export const ARTIFACT_PROMPT_SECTION_NAME = 'dsh-renderer:artifact';
 
 /**
- * Central DSH prompt-section placement name (`STRUCTURED_OUTPUT`: 9900).
- *
- * Sorts strictly after `DELIVERABLE_FILE_REFERENCES` (9000, whose section name
- * `ui:deliverable-file-references` would otherwise outrank `dsh-renderer:artifact`
- * at order 9000) and before `structured-output` / `HARNESS_SOURCE` (10000), while
- * keeping the section name stable for existing Sessions.
+ * DSH 0.4 removed STRUCTURED_OUTPUT. At the next named position, DSH sorts
+ * `dsh-renderer:artifact` before `harness:source` by name. This keeps guidance
+ * after file delivery without renaming the section in existing Sessions.
  */
-export const ARTIFACT_PROMPT_ORDER_NAME = 'STRUCTURED_OUTPUT' as const;
+export const ARTIFACT_PROMPT_ORDER_NAME = 'HARNESS_SOURCE' as const;
 
 const VALID_KINDS = new Set<ArtifactContentKind>(['html', 'svg', 'code']);
 
@@ -105,7 +102,7 @@ export const ARTIFACT_PROMPT_TEXT = [
 ].join('\n');
 
 /**
- * DSH 0.3.0 native `ToolDefinition.guidance` descriptor managed atomically by
+ * Native `ToolDefinition.guidance` descriptor managed atomically by
  * `ctx.tools.register()` across both Native and PTC tool roots and scoped restrictions.
  */
 export const ARTIFACT_TOOL_GUIDANCE = {

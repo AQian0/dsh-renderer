@@ -5,6 +5,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
+import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import {
   Config,
   DEFAULT_RENDERER_CONFIG,
@@ -17,7 +18,6 @@ import {
 } from '../src/index.ts';
 import { ARTIFACT_SKILL_NAME } from '../src/host/artifact-skill.ts';
 import {
-  ARTIFACT_PROMPT_ORDER_NAME,
   ARTIFACT_PROMPT_SECTION_NAME,
   ARTIFACT_TOOL_GUIDANCE,
   ARTIFACT_TOOL_NAME,
@@ -251,6 +251,16 @@ test('createRenderArtifactToolDefinition validates inputs and returns determinis
   );
 });
 
+test('should resolve a finite order after file delivery when DSH registers artifact guidance', () => {
+  const prompt = SystemPrompt.prototype;
+  const order = prompt.getSectionOrder(ARTIFACT_TOOL_GUIDANCE.order);
+  assert.ok(Number.isFinite(order), 'DSH rejects guidance with an unknown section order');
+  assert.ok(order > prompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES'));
+  const sourceOrder = prompt.getSectionOrder('HARNESS_SOURCE');
+  // DSH breaks ties by the section name in code-unit order.
+  assert.ok(order < sourceOrder || (order === sourceOrder && ARTIFACT_TOOL_GUIDANCE.section < 'harness:source'));
+});
+
 test('apply registers render_artifact tool with native guidance and bundled skill when Host services exist', async () => {
   const registeredTools: Array<Record<string, unknown>> = [];
   const registeredSections: Array<Record<string, unknown>> = [];
@@ -291,9 +301,9 @@ test('apply registers render_artifact tool with native guidance and bundled skil
   const guidance = registeredTools[0]?.['guidance'] as
     | { readonly section?: string; readonly order?: string; readonly text?: string }
     | undefined;
-  assert.ok(guidance !== undefined, 'tool definition must carry DSH 0.3.0 native guidance');
+  assert.ok(guidance !== undefined, 'tool definition must carry DSH native guidance');
   assert.equal(guidance.section, ARTIFACT_PROMPT_SECTION_NAME);
-  assert.equal(guidance.order, ARTIFACT_PROMPT_ORDER_NAME);
+  assert.equal(guidance.order, ARTIFACT_TOOL_GUIDANCE.order);
   assert.match(guidance.text ?? '', /render_artifact/);
   assert.equal(
     registeredSections.length,
