@@ -5,10 +5,10 @@
 ## 功能特性（Phase 1）
 
 - **原生 `render_artifact` 工具、对话流一等常驻卡片与内置 `visual-artifact` 技能（Host `ctx.tools` + `ctx.skills` + Client `uiConversation` + `ctx.resources`）**：
-  - 默认注册 `render_artifact` 工具（声明 `host: 'independent'` 支持远程执行主机，并通过 DSH 0.3.0 原生 `ToolDefinition.guidance` 绑定位于文件交付规则之后的意图驱动提示词引导，自动兼容 Native / PTC 根注册表与 `ctx.tools.restrict()` 裁剪）以及内置 `visual-artifact` 技能（自然融入 DSH `<available_skills>` 目录，也支持用户在输入框输入 `/visual-artifact` 一键唤起）；
+  - 默认注册 `render_artifact` 工具与 `visual-artifact` 技能。输入 `/visual-artifact` 即可唤起技能。工具声明 `host: 'independent'`，可用于远程主机会话。DSH 0.4 通过 `ToolDefinition.guidance` 在文件交付规则后加入工具提示，支持 Native、PTC 和 `ctx.tools.restrict()` 裁剪。
   - 通过 `ctx.uiConversation.events.register` 将 `render_artifact` 提升为 `groupTree: 'turn'` 的独立对话流节点（兼容 Native 与 PTC 两种工具调用），在 DSH `Standard`/`Compact`/`Detailed`/`Verbose` 所有工作详情模式下，从流式第 1 个 token 起至轮次结束都直接呈现在对话流中，不再被过程组与整轮折叠隐藏；
   - 实时新生成的 `render_artifact` 首次完成时默认自动在右侧边栏展开（`autoOpenArtifact: true`），历史回放、切换会话与加载更早消息保持按需点击不误弹；
-  - 注册 `ctx.resources` 协议提供者（`dsh-resource://dsh-renderer/**`），刷新页面后已打开的侧栏 Artifact 标签自动从 DSH Session 日志按需恢复，不再丢失。
+  - 刷新页面后，已打开的 `render_artifact` 标签通过 `remote:session` 的 `events` 接口从会话日志恢复。目标调用在更早的页面时，插件会沿首次读取的游标向前翻页，支持主会话和子代理会话。
 - **对话流 Fence 可视化渲染与流式提前折叠（`conversation.chat.markdown.fence`）**：
   - 支持 `html`（含 `htm`/`xhtml` 别名）与 `svg`（含 `svg+xml` 别名及含 `<svg>` 根节点的 `xml` 围栏嗅探，普通 XML 零误伤），并在流式输出期间对高复杂度内容提前折叠为「生成中」文档卡片，避免先刷出几百行代码再突然塌缩；轻量片段仍保持原位流式高亮与行内渲染；
   - **高复杂度内容自动侧栏展开卡片（Antigravity / DSH 原生卡片风格）**：不局限于 HTML——当 HTML（完整页面、交互脚本、全屏视口布局或 Canvas/WebGL）、SVG（大型架构图、密集图元/文字节点）或任意其他语言的代码块/文档（超长代码模块、多节 Markdown 文档、大型 JSON/YAML/SQL 数据、多文件 Diff 等）复杂度过高时（或围栏元信息标注 `sidebar`/`artifact`/`document`），对话流中自动折叠为符合 DSH 原生视觉风格的整卡可点击展开卡片（按类型匹配图标、自动提取标题、行数与体积及右侧轻箭头指示），点击任意区域即可在右侧边栏工作台打开展示（围栏元信息标注 `inline` 或关闭 `complexContentToSidebar` 可强制保留行内）；
@@ -80,9 +80,9 @@
 
 ### 环境要求
 
-- DeepSeek Harness `0.3.x`（`engines.dsh: "0.3.x"`，兼容 `0.3.0-rc.2` 等 0.3 预发布版与正式版）
+- DeepSeek Harness `0.4.x`，包括 `0.4.0-rc.1`。仍使用 DSH 0.3 的项目可保留插件 `v0.3.0`。
 - [Vite+ (`vp`)](https://viteplus.dev/)（自动管理 Node.js 与 `packageManager` 指定的 `pnpm`）
-- Node.js `24.22.3+`（24.x）或 `26.13.1+`（与 DSH 0.3.0 `engines.node` 一致）
+- Node.js `24.22.3+`（24.x）或 `26.13.1+`（与 DSH 0.4 的 `engines.node` 一致）
 
 ### 安装依赖与常用命令
 
